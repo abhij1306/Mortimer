@@ -26,7 +26,9 @@ js += `
 }
 `;
 js += await wrap('public/portraits.js', 'FLAMINGO, portrait') + `(() => {\n${strip(await read('public/app.js'))}\n})();`;
+const ABOUT = 'A playable preview of a gloriously tacky play-money casino. You play no-limit hold em poker against three cartoon regulars who remember your habits, while the room trades shares in your soul. Neon signs, leopard print, pink felt and flamingos.';
 const html = (await read('public/index.html'))
+  .replace('</title>', `</title>\n<meta name="claude:search" content="${ABOUT}">`)
   .replace('<link rel="stylesheet" href="/style.css">', () => '<style>' + 'STYLE' + '</style>').replace('STYLE', '\u0000').split('\u0000').join(await read('public/style.css'))
   .replace('<script type="module" src="/app.js"></script>', () => `<script type="module">\n${js.replace(/<\/script/g, '<\\/script')}\n</script>`);
 await mkdir(new URL('../dist/', import.meta.url), { recursive: true });
