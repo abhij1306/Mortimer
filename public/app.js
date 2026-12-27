@@ -3,7 +3,7 @@ import { FLAMINGO, portrait } from './portraits.js';
 const $ = (id) => document.getElementById(id);
 const REGULARS = ['ron', 'fortuna', 'tex'], NAMES = { ron: 'Rhinestone Ron', fortuna: 'Madame Fortuna', tex: 'Big Tex Mortgage' };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let view = null, busy = false, fast = false, tab = 'tape', stake = 25, sound = null, wake = null;
+let view = null, busy = false, fast = false, settling = false, dealNext = false, tab = 'tape', stake = 25, sound = null, wake = null;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const money = (n) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 document.querySelectorAll('[data-bird]').forEach((b) => (b.innerHTML = FLAMINGO));
@@ -62,7 +62,7 @@ function draw(v) {
 }
 function controls() {
   const l = view.table.legal, yours = !busy && view.phase === 'playing' && l;
-  $('acting').hidden = !yours; $('deal').hidden = busy || view.phase !== 'between'; $('skip').hidden = !busy || fast;
+  $('acting').hidden = !yours; $('deal').hidden = !settling && (busy || view.phase !== 'between'); $('skip').hidden = !busy || fast || settling;
   $('deal').textContent = view.hand ? 'Next hand' : 'Deal me in';
   if (!yours) return;
   $('fold').disabled = !l.toCall; $('call').textContent = l.toCall ? `Call ${l.toCall}` : 'Check';
@@ -72,7 +72,8 @@ function controls() {
 function label() { const v = +$('slider').value; $('raise').textContent = v >= view.table.legal.maxTo ? `All in ${v}` : `${view.table.currentBet ? 'Raise to' : 'Bet'} ${v}`; }
 
 // ---- telling the story, one beat at a time
-const pause = (ms) => new Promise((r) => { if (fast) return r(); const id = setTimeout(r, ms); wake = () => { clearTimeout(id); r(); }; });
+const pause = (ms) => new Promise((r) => { if (fast) return r(); const id = setTimeout(r, view.table.seats[0].folded && !view.table.over ? ms * 0.45 : ms); // no lingering once you have folded
+  wake = () => { clearTimeout(id); r(); }; });
 function bubble(id, text, small) {
   document.querySelectorAll('.bubble').forEach((b) => b.remove());
   if (!text && !small) return;
@@ -110,10 +111,11 @@ async function go(name, body) {
   busy = true; fast = false; controls(); panel();
   try {
     const { events, view: last } = await api(name, body);
-    for (const e of events) { draw(e.view); await TELL[e.type]?.(e); }
+    for (const e of events) { draw(e.view); await TELL[e.type]?.(e); if (e.type === 'result') { settling = true; controls(); } } // the gossip plays on, but you may already deal
     draw(last);
   } catch (e) { toast(e.message, 'bad'); }
-  busy = false; controls(); panel();
+  busy = settling = false; controls(); panel();
+  if (dealNext) { dealNext = false; if (view.phase === 'between') return go('deal', {}); }
 }
 
 // ---- the tabs
@@ -170,7 +172,7 @@ const pretty = (s) => s.split(' ').map((c) => c[0].replace('T', '10') + { s: 'â™
 
 // ---- buttons
 $('tabs').onclick = (e) => { if (e.target.dataset.tab) { tab = e.target.dataset.tab; panel(); } };
-$('deal').onclick = () => { $('table').scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' }); go('deal', {}); };
+$('deal').onclick = () => { if (busy) { dealNext = fast = true; $('deal').hidden = true; return wake?.(); } $('table').scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' }); go('deal', {}); };
 $('fold').onclick = () => go('play', { type: 'fold' }); $('call').onclick = () => go('play', { type: 'call' }); $('raise').onclick = () => go('play', { type: 'raise', to: +$('slider').value });
 $('hint').onclick = () => go('hint', {}); $('slider').oninput = label;
 document.querySelector('.quick').onclick = (e) => { const f = +e.target.dataset.size, t = view.table, l = t.legal; if (!f) return; $('slider').value = Math.min(l.maxTo, Math.max(l.minTo, Math.round((t.currentBet + f * (t.pot + l.toCall)) / 10) * 10)); label(); };
