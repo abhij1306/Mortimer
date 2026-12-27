@@ -9,7 +9,7 @@ import { believe, instinct } from './brain.js';
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const cards = (list) => list.map(cardName).join(' ');
-const FLOAT = 1000, AUDIT = 0.1;
+const FLOAT = 1000;
 export class Oops extends Error { constructor(msg, code = 400) { super(msg); this.code = code; } }
 
 export const LESSONS = {
@@ -24,8 +24,8 @@ export function newState() {
   const holder = (cash, shares) => ({ cash, shares });
   return {
     v: 1, hand: 0, phase: 'between', table: newTable(['you', ...PLAYERS]),
-    market: { price: 100, value: 100, history: [100], open: 100, holders: { chad: holder(9000, 60), granny: holder(12000, 80), ron: holder(6000, 40), fortuna: holder(6000, 0), tex: holder(6000, 0) } },
-    wallet: 500, bets: [], offers: [], tape: [], memories: [], decisions: [], scores: [], agents: Object.fromEntries(PLAYERS.map((id) => [id, { belief: 'Has not worked you out yet.', lines: null, known: false }])),
+    market: { price: 100, value: 100, rating: 0.5, history: [100], open: 100, holders: { chad: holder(9000, 60), granny: holder(12000, 80), ron: holder(6000, 40), fortuna: holder(6000, 0), tex: holder(6000, 0) } },
+    wallet: 500, bets: [], offers: [], tape: [], memories: [], decisions: [], agents: Object.fromEntries(PLAYERS.map((id) => [id, { belief: 'Has not worked you out yet.', lines: null, known: false }])),
     pact: null, nextAccuse: 0, stats: { hands: 0, won: 0, showdown: 0, foldPre: 0, up: 0, caught: 0 }, steaming: 0, lastHand: 'No hands yet.', thinker: 0, seen: Date.now(), goal: null, sample: false,
   };
 }
@@ -154,7 +154,7 @@ export class Casino {
     const versus = !you.folded, onlyYou = view.seats.every((x, j) => j === 0 || j === i || x.folded);
     const appeal = (x) => {
       let v = x.ev / scale + (this.rng() - 0.5) * 2 * c.noise;
-      if (x.type === 'raise') { v += c.aggression + (versus && foldiness.you ? (foldiness.you - 1) * 0.07 : 0) - (versus ? stake * 0.1 : 0); if (x.to === view.legal.maxTo) v -= 0.12; }
+      if (x.type === 'raise') { v += c.aggression - me.raises * 0.25 + (versus && foldiness.you ? (foldiness.you - 1) * 0.07 : 0) - (versus ? stake * 0.1 : 0); if (x.to === view.legal.maxTo) v -= 0.12; }
       if (x.type === 'fold' && versus && onlyYou) v += stake * 0.1;
       return v;
     };
@@ -229,16 +229,17 @@ export class Casino {
   audit() {
     const { s } = this, list = s.current.score, m = s.market;
     if (!list.length) return;
-    const w = list.reduce((n, g) => n + g.weight, 0), score = list.reduce((n, g) => n + g.weight * (g.score > 0 ? g.score * 0.4 : g.score), 0) / Math.max(1, w); // trust is slow to build and quick to lose
-    s.scores.push(score); if (s.scores.length > 60) s.scores.shift();
-    m.value = clamp(m.value * Math.exp(AUDIT * score), 1, 99999);
-    this.setPrice(m.price * Math.exp(AUDIT * score + 0.2 * Math.log(m.value / m.price)));
+    // The rating is a running average of how good your decisions are, big pots counting most. It says what a share is worth.
+    const w = list.reduce((n, g) => n + g.weight, 0), score = list.reduce((n, g) => n + g.weight * g.score, 0) / w;
+    m.rating += (score - m.rating) * 0.22 * Math.min(1, w);
+    m.value = 100 * Math.exp(1.8 * (m.rating - 0.5));
+    this.setPrice(m.price * Math.exp(0.35 * Math.log(m.value / m.price)));
     const worst = list.reduce((a, b) => (b.lost > a.lost ? b : a)), won = s.table.result.net.you;
     const text = worst.mistake ? `The auditor is unimpressed: ${LESSONS[worst.mistake].name.toLowerCase()}.` : won < 0 ? 'The auditor approves. Good decisions, bad luck.' : 'The auditor approves of how you played that.';
-    this.note(text, score >= 0 ? 'buy' : 'sell');
-    this.emit('audit', { score, mistake: worst.mistake, text });
+    this.note(text, worst.mistake ? 'sell' : 'buy');
+    this.emit('audit', { score: worst.mistake ? -1 : 1, mistake: worst.mistake, text });
   }
-  trend() { const l = this.s.scores.slice(-5); return l.length ? (l.reduce((a, b) => a + b, 0) / l.length) * AUDIT : 0; }
+  trend() { const h = this.s.market.history; return Math.log(h.at(-1) / h.at(-Math.min(12, h.length))); }
 
   async scheme() {
     const { s } = this, m = s.market, trend = this.trend(), move = Math.log(m.price / m.open), gap = Math.log(m.price / m.value);
@@ -249,7 +250,7 @@ export class Casino {
     const star = PLAYERS[s.thinker++ % PLAYERS.length]; // one regular per hand gets the AI model, to stay inside free limits
     for (const id of PLAYERS) {
       const memories = this.local.all(id), belief = believe(memories), a = s.agents[id];
-      const ctx = { id, belief, memories, shares: m.holders[id].shares, trend, price: m.price, hand: s.hand, lastHand: s.lastHand, rng: this.rng };
+      const ctx = { id, belief, memories, shares: m.holders[id].shares, trend, value: m.value, price: m.price, hand: s.hand, lastHand: s.lastHand, rng: this.rng };
       let plan = instinct(ctx);
       if (id === star && this.think) try { plan = await this.think(ctx, plan); a.mind = plan.belief; a.mindHand = s.hand; } catch (e) { console.warn('brain: using instinct,', e.message); }
       a.belief = a.mind && s.hand - a.mindHand < 3 ? a.mind : plan.belief; if (plan.lines) a.lines = plan.lines;

@@ -3,7 +3,7 @@
 export const PLAYERS = ['ron', 'fortuna', 'tex'];
 export const CAST = {
   ron: {
-    name: 'Rhinestone Ron', job: 'Lounge act, 9 marriages', loose: 0.85, bully: 1.25, aggression: 0.02, noise: 0.1, base: 45,
+    name: 'Rhinestone Ron', job: 'Lounge act, 9 marriages', loose: 0.85, bully: 1.25, aggression: 0.02, noise: 0.05, base: 15,
     persona: 'a washed-up lounge singer in a white rhinestone jumpsuit. Sentimental, vain, calls everyone baby, believes every hand is a love song. Usually fond of the player, and terrible with money.',
     raise: ['Baby, this one goes out to your chips.', 'Uh-huh. Ron is raising. Hips and all.', 'I have been divorced nine times. I fear nothing.', 'Cue the smoke machine!'],
     fold: ['Ron has left the building, baby.', 'I fold like my third marriage.', 'Not tonight, sugar. The jumpsuit is pinching.'],
@@ -12,7 +12,7 @@ export const CAST = {
     lose: ['That is the saddest song I know.', 'Take it, baby. It was rented anyway.'],
   },
   fortuna: {
-    name: 'Madame Fortuna', job: 'Psychic, two stars', loose: 1.5, bully: 0.9, aggression: 0, noise: 0.13, base: -10,
+    name: 'Madame Fortuna', job: 'Psychic, two stars', loose: 1.5, bully: 0.9, aggression: 0, noise: 0.07, base: -15,
     persona: 'a theatrical psychic whose predictions are always wrong but never vague. Sees bluffs and omens everywhere, blames Mercury, sells candles. Suspicious of the player.',
     raise: ['The spirits say RAISE. The spirits are loud.', 'I foresee you regretting breakfast.', 'My left eyebrow is tingling. Double it.', 'Mercury demands more chips.'],
     fold: ['I foresaw this. I simply did not enjoy it.', 'The candle went out. I fold.', 'A dark presence. Possibly the shrimp.'],
@@ -21,7 +21,7 @@ export const CAST = {
     lose: ['The crystal ball is under warranty.', 'This is Mercury. This is absolutely Mercury.'],
   },
   tex: {
-    name: 'Big Tex Mortgage', job: 'Lost the ranch, twice', loose: 1, bully: 1.5, aggression: 0.06, noise: 0.09, base: 0,
+    name: 'Big Tex Mortgage', job: 'Lost the ranch, twice', loose: 1, bully: 1.5, aggression: 0.06, noise: 0.05, base: -25,
     persona: 'a loud cowboy property developer in a ten-gallon hat who has lost the ranch twice. A bully who thinks everyone folds if you shout. Respects anyone who stands up to him.',
     raise: ['I am putting the ranch on it. The other ranch.', 'YEEHAW. That is a legal term.', 'Get off my land and out of my pot.', 'Everything is bigger, including this mistake.'],
     fold: ['Even a cowboy knows when the horse is dead.', 'Shoot. Take it, partner.', 'I fold, but loudly.'],

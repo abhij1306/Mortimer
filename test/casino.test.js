@@ -42,7 +42,7 @@ test('the price follows decisions: sensible play beats bad play', async () => {
   const mean = async (bot) => { let t = 0; for (let k = 0; k < 6; k++) t += Math.log((await session(100 + k, 25, bot)).c.s.market.price); return Math.exp(t / 6); };
   const p = {}; for (const [k, b] of Object.entries(bots)) p[k] = await mean(b);
   console.log('average final price', p);
-  assert.ok(p.sensible > 110); assert.ok(p.sensible > p.coward * 1.1); assert.ok(p.maniac < 80); assert.ok(p.hopeful < p.sensible);
+  assert.ok(p.sensible > 130); assert.ok(p.sensible > p.coward * 1.15); assert.ok(p.maniac < 60); assert.ok(p.hopeful < p.sensible);
 });
 test('regulars learn from what they saw, and only that', async () => {
   const { c } = await session(5, 40, bots.coward);
@@ -50,7 +50,7 @@ test('regulars learn from what they saw, and only that', async () => {
   assert.ok(beliefs.some((b) => /scare easily/.test(b.text)), JSON.stringify(beliefs));
   const { c: d } = await session(5, 40, bots.hopeful);
   assert.ok(!d.view().beliefs.some((b) => /scare easily/.test(b.text)));
-  assert.ok(new Set(PLAYERS.map((id) => c.local.all(id).length)).size > 1, 'memories differ');
+  assert.ok(new Set(PLAYERS.map((id) => d.local.all(id).length)).size > 1, 'memories differ');
 });
 test('a remembered coward gets raised more', async () => {
   const raises = async (sample) => {

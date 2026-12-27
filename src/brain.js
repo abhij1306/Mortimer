@@ -18,11 +18,11 @@ export function believe(memories) {
   return { fold, bluff, seen: memories.length, faced: faced.length, shown: shown.length, text };
 }
 
-export function instinct({ id, belief, shares, trend, hand, rng }) {
+export function instinct({ id, belief, shares, trend, value, price, hand, rng }) {
   const c = CAST[id];
   const easy = belief.faced >= 4 ? (belief.fold - 0.4) * 2.2 : 0; // someone you can push around is worth betting against
   const omen = id === 'fortuna' ? Math.sin(hand * 1.7) * 60 : 0;
-  const target = clamp(c.base + trend * 260 - easy * 90 + omen + (rng() - 0.5) * 50, -140, 160);
+  const target = clamp(c.base + Math.log(value / price) * 160 + trend * 40 - easy * 90 + omen + (rng() - 0.5) * 80, -140, 160);
   const order = Math.round(clamp((target - shares) * 0.5, -60, 60) / 5) * 5;
   let rumour = null;
   if (rng() < 0.28 && Math.abs(shares + order) >= 20) {

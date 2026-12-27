@@ -88,7 +88,7 @@ const TELL = {
     const verb = { fold: 'folds', check: 'checks', call: `calls ${e.amount}`, raise: `raises to ${e.to}` }[e.did];
     say(e.id === 'you' ? `You ${verb.replace(/s( |$)/, '$1')}` : `${e.name} ${verb}${e.allIn ? ', ALL IN!' : ''}`);
     if (e.amount) SFX.chip();
-    if (e.id !== 'you') { bubble(e.id, e.line, e.because ? `${e.name.split(' ').at(-1)} ${e.because}` : null); await pause(e.because ? 2100 : e.line ? 1500 : 650); }
+    if (e.id !== 'you') { bubble(e.id, e.line, e.because ? `${{ ron: 'Ron', fortuna: 'Fortuna', tex: 'Tex' }[e.id]} ${e.because}` : null); await pause(e.because ? 2100 : e.line ? 1500 : 650); }
   },
   street: async (e) => { bubble(); say(['', 'The flop!', 'The turn!', 'The river!'][e.street]); SFX.card(); await pause(700); },
   result: async (e) => {
