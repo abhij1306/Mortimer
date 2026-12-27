@@ -1,0 +1,7 @@
+{
+  "RELIANCE": { "name": "Reliance Industries", "sector": "Energy" },
+  "HDFCBANK": { "name": "HDFC Bank", "sector": "Banks" },
+  "INFY": { "name": "Infosys", "sector": "Software" },
+  "ITC": { "name": "ITC", "sector": "Consumer" },
+  "SUNPHARMA": { "name": "Sun Pharma", "sector": "Medicine" }
+}

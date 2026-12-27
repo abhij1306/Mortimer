@@ -1,38 +1,57 @@
-# Tilted Souls Casino & Soul Exchange
+# Woolly Street
 
-A gloriously tacky play-money casino that lives on a [Fly.io Sprite](https://fly.io/sprites). You play poker against three
-regulars who remember you, while the whole room trades shares in your soul. Built for Fly.io Hack-mas 2026.
+Five AI agents in terrible sweaters run a share-trading desk for you. They research, argue, get told no by Risk Aunty, and ask you
+before they buy anything. Built for Fly.io Hack-mas 2026, to live on a [Fly.io Sprite](https://fly.io/sprites).
 
-**What makes it a personal agent:** it learns how *you* make decisions under pressure, acts on it, and coaches you.
+**It trades on paper.** There is no code here that can place a real order.
 
-- **The regulars** (a lounge singer, a psychic and a cowboy) each keep their own memories of what they saw you do. Before
-  acting, they search for the times you were in a similar spot. If you keep folding to big bets, expect big bets.
-- **Your share price** follows the quality of your decisions, not your luck. Play a hand well and lose, and it still rises.
-- **The scheming:** the regulars secretly own shares in you or bet on your crash, and play you accordingly. They spread
-  rumours, make deals and pass on stories that get better in the telling. Read the clues and accuse the right one.
-- **Fingers McGraw** takes side bets on you, from you.
-- **Sal Commission**, your broker, finds your leaks (panicking, hoping, overcooking, timidity, tilt), shows the exact
-  moments, and says what the same habit looks like in a market.
-- **After hours:** come back later and they have traded and gossiped, and Sal has a briefing.
+## The team
+
+| Who | Job | What they can do |
+| --- | --- | --- |
+| **Bunty** | Head trader | Decides what to buy, keep and sell. Has to study a share and hear its news before he may propose it |
+| **Dr. Chartwala** | Market research | Scans every share for three setups and reports the numbers |
+| **Khabri** | News | Separates company filings from gossip, and bins tips that give orders |
+| **Risk Aunty** | Risk manager | Sizes every trade, and can shrink or refuse it. Never enlarges one |
+| **Munimji** | Reviews | Turns each finished trade into a lesson, and finds similar old trades when Bunty wants a new one |
+
+Each evening after the market closes, Bunty works in a loop (`src/team/bunty.js`): he sees the account, picks one of eight tools,
+reads the answer and picks again, for up to 16 steps. You then tap **Take it** or **Skip it**. No answer means no. Orders are
+filled at the next day's open. The desk also tracks what the trades you skipped would have done.
+
+With an AI model connected, the model does the thinking. Without one, plain rules use the same tools, and the page says so.
+
+## Limits no AI can talk its way past
+
+They are code in `src/risk.js`, checked on every purchase:
+
+- No purchase without a stop, 1.5% to 10% below the price. A stop only ever goes up.
+- One trade may lose about 0.5% of the account at its stop, all of them together 3%. A gap can lose more than the stop says.
+- At most 6 shares, 2 per industry, 2 new ones a day, 15% of the account in one share.
+- Down 2% in a day: nothing is bought. 5% below the peak: half size. 10% below: suspended until the owner says otherwise.
+
+Headlines are treated as information, never as instructions. One of the practice market's WhatsApp tips tries exactly that.
+
+## Two markets
+
+**Practice market (default).** Invented companies, prices and headlines. It has market moods and slow trends, so a trend-following
+team has something to find. That is why good results there say nothing about real money. `npm run trial` runs the team through 12 of
+these markets and prints how it did next to simply holding every share.
+
+**Your private desk.** Real NSE daily prices from your own Fyers login, still paper trades. The server refuses to start in this mode without
+an owner key, because these prices are for you and not for a public page. It has only been tested against made-up replies so
+far, not a live Fyers account. Check your broker's and NSE's data terms before you use it.
 
 ## Connectors
 
 | Sprites connector | What it does here | Without it |
 | --- | --- | --- |
-| Pinecone | Holds every regular's memories. Each poker spot is a 16-number vector, so "when were they last in a spot like this?" is a nearest-neighbour search, filtered by visitor and by regular. | A local list on the Sprite |
-| Google Gemini (or Anthropic, or OpenRouter) | Once a hand, one regular thinks about its memories and decides what it believes, whether to buy or sell you, what to whisper and how to heckle you. | Plain rules |
+| Pinecone | The team's memory. Each finished trade is stored as 16 numbers describing the moment it was bought, so "how did trades like this go?" is a nearest-neighbour search | A local list |
+| Google Gemini, Anthropic or OpenRouter | The five agents' thinking | Plain rules |
+| Custom API | Holds the daily Fyers login for the private desk | Practice market |
+| Exa | Real headlines for the private desk | Khabri says he knows nothing |
 
-The code finds connectors through the Sprites gateway, so no key is ever on the Sprite or in this repo.
-
-## Playing fair
-
-- The deck stays on the server. Each regular is handed only its own cards and what the table can see (`viewFor` in
-  `src/table.js`), and a test checks that nothing else reaches the browser.
-- A regular remembers only hands it was still in, and learns whether you were bluffing only if the cards were turned over.
-- The auditor grades you using only what you could see, and its verdict waits until the hand is over, so the price never
-  gives your cards away.
-- Whatever an AI model returns is checked and limited before it touches the market.
-- The odds are quick estimates, good enough to learn from and not a solver.
+Keys stay in the connectors. None are on the Sprite or in this repo.
 
 ## Run it
 
@@ -41,22 +60,23 @@ Needs Node 20 or later. There is nothing to install.
 ```bash
 npm start        # http://localhost:8080
 npm test
-npm run preview  # one self-contained page in dist/, with stand-ins
+npm run trial    # the team across many practice markets
+npm run preview  # one self-contained page in dist/
 ```
 
-## Put it on a Sprite
+On a Sprite, clone the repo, give the Sprite access to your connectors, then:
 
-1. Create a Sprite, open a console in it, and clone this repo.
-2. In the Fly.io dashboard, under Sprites > Connectors, add Pinecone and Google Gemini and give this Sprite access.
-3. In the repo folder on the Sprite, run:
-   ```bash
-   sprite-env service register http --port 8080 --protocol http -- npm --prefix "$PWD" start
-   ```
-4. Set a spend limit on the Sprite's page in the dashboard, then make its URL public.
+```bash
+sprite-env service register http --port 8080 --protocol http -- npm --prefix "$PWD" start
+```
 
-Optional settings: `MODEL` (model name), `MODEL_DAILY` (AI calls a day across all visitors, 200 by default),
-`PER_MINUTE` (requests per visitor), `PINECONE_INDEX`, `DATA_DIR`.
+For the evening meeting to happen by itself, schedule `npm run evening` on weekdays after 16:00 India time. It runs desks that are set to
+"Team decides", and the private desk.
+
+Settings: `MODEL`, `MODEL_DAILY` (AI calls a day, 200 by default), `PER_MINUTE`, `PINECONE_INDEX`, `DATA_DIR`. For the private desk:
+`MARKET=fyers`, `OWNER_KEY` (16 characters or more), `FYERS_BASE` (the connector's address), and your shares in `data/watchlist.json`
+(see `watchlist.example.json`).
 
 ## Licence
 
-MIT. Play money only.
+MIT. Not investment advice.

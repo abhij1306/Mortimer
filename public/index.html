@@ -1,76 +1,29 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tilted Souls Casino</title>
-<meta name="description" content="A gloriously tacky casino where the regulars play poker with you and trade shares in your soul.">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦩</text></svg>">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee+Shade&family=Bungee&family=Monoton&family=Rubik:wght@500;800&display=swap">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Woolly Street</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header>
-  <span class="bird" data-bird></span>
-  <h1><span class="tilted">Tilted</span><span class="souls">Souls</span></h1>
-  <span class="bird flip" data-bird></span>
-  <p>Casino &amp; Soul Exchange</p>
+  <div class="lights" id="lights" aria-hidden="true"></div>
+  <h1>Woolly Street</h1>
+  <p class="tag">Five AI agents in terrible sweaters. One share-trading desk.</p>
+  <div id="band"></div>
 </header>
-<div class="led" aria-hidden="true"><div id="led"></div></div>
-
+<p id="badge" class="badge"></p>
 <main>
-  <section class="exchange" aria-label="Your share price">
-    <div><h2>Your soul</h2><p class="price"><span id="price">$100.00</span> <b id="change">0.0%</b></p></div>
-    <svg id="chart" viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true"></svg>
-    <p class="wallet">Wallet <b id="wallet">$500</b></p>
-  </section>
-
-  <section class="table" id="table" aria-label="Poker table">
-    <div class="regulars" id="regulars"></div>
-    <div class="felt">
-      <div class="board" id="board" aria-label="Table cards"></div>
-      <p class="pot">Pot <b id="pot">0</b></p>
-      <p class="call-out" id="callout" aria-live="polite"></p>
-    </div>
-    <div class="you" id="you">
-      <div class="hand" id="hand" aria-label="Your cards"></div>
-      <div class="mine"><b>You</b><span id="stack">1000</span><small id="mybet"></small></div>
-    </div>
-  </section>
-
-  <section class="controls" id="controls">
-    <div id="acting" hidden>
-      <div class="raise" id="raiseRow">
-        <input type="range" id="slider" aria-label="Raise to">
-        <div class="quick"><button data-size="0.5">½ pot</button><button data-size="1">Pot</button><button data-size="99">All in</button></div>
-      </div>
-      <div class="moves"><button id="fold">Fold</button><button id="call">Check</button><button id="raise">Raise</button></div>
-      <button class="whisper" id="hint">Psst, Sal? What are my odds? <small>$10</small></button>
-    </div>
-    <button class="deal" id="deal" hidden>Deal me in</button>
-    <button class="skip" id="skip" hidden>Hurry it up</button>
-  </section>
-
-  <nav role="tablist" id="tabs">
-    <button role="tab" data-tab="tape" aria-selected="true">Tape</button><button role="tab" data-tab="bookie">Bookie</button><button role="tab" data-tab="schemers">Schemers</button><button role="tab" data-tab="sal">Sal</button>
-  </nav>
-  <section class="panel" id="panel" role="tabpanel"></section>
-  <footer><p>Play money only. Souls are not transferable outside the car park.</p><p id="powered"></p></footer>
+  <section id="score" class="score" aria-label="How the desk is doing"></section>
+  <div id="alarm"></div>
+  <div class="go"><button id="next" class="big">Open the market</button><button id="week" class="big alt" hidden>Run a week</button></div>
+  <p id="hint" class="hint"></p>
+  <nav role="tablist" id="tabs"></nav>
+  <section id="panel" role="tabpanel" tabindex="-1"></section>
 </main>
-
-<div class="toast" id="toast" role="status" hidden></div>
-<dialog id="intro">
-  <div data-bird class="bird"></div>
-  <h2>Welcome in, sugar</h2>
-  <ul>
-    <li><b>Play poker</b> against three regulars. They remember what you do.</li>
-    <li><b>You are the stock.</b> Everyone here trades shares in your soul. The price follows good decisions, not lucky cards.</li>
-    <li><b>Somebody is betting on your crash.</b> Read the clues and accuse them.</li>
-  </ul>
-  <button id="enter" class="deal">Walk in clean</button>
-  <button id="enterPast">Walk in with a made-up shady past</button>
-  <small>The shady past gives them memories of you right away.</small>
-</dialog>
+<footer id="foot"></footer>
+<div id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

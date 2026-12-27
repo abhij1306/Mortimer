@@ -35,7 +35,7 @@ export async function discover() {
 
 export async function status() {
   const map = await discover();
-  return { pinecone: !!map.pinecone, model: MODEL_PROVIDERS.find((p) => map[p]) ?? null };
+  return { pinecone: !!map.pinecone, model: MODEL_PROVIDERS.find((p) => map[p]) ?? null, exa: !!map.exa };
 }
 
 async function post(url, body, headers = { 'content-type': 'application/json' }, ms = 12_000) {
@@ -81,10 +81,10 @@ export async function askModel(system, user) {
   return JSON.parse(json[0]);
 }
 
-/** The regulars' memory in Pinecone. One index, one namespace; every record carries its visitor and its owner. */
+/** The team's memory in Pinecone. One index, one namespace; every record carries the desk it belongs to. */
 export class PineconeMemory {
   static ready = null;
-  constructor(viewer, index = process.env.PINECONE_INDEX || 'tiltedsouls') { Object.assign(this, { viewer, index }); }
+  constructor(desk, index = process.env.PINECONE_INDEX || 'woolly-street') { Object.assign(this, { desk, index }); }
   async base() {
     const { pinecone } = await discover();
     if (!pinecone) throw new Error('no Pinecone connector');
@@ -98,17 +98,18 @@ export class PineconeMemory {
     if (res.status !== 404) throw new Error(`Pinecone answered ${res.status}`);
     await post(`${pinecone}/indexes`, { name: this.index, dimension: DIMS, metric: 'cosine', spec: { serverless: { cloud: 'aws', region: 'us-east-1' } } });
   }
-  async save(records) {
-    const url = `${await this.base()}/vectors/upsert`;
-    const vectors = records.map(({ id, vector, ...m }) => ({
-      id: `${this.viewer}:${id}`, values: vector,
-      metadata: Object.fromEntries(Object.entries({ ...m, viewer: this.viewer }).filter(([, v]) => v !== null && v !== undefined)),
-    }));
-    for (let i = 0; i < vectors.length; i += 100) await post(url, { vectors: vectors.slice(i, i + 100), namespace: 'casino' }, undefined, 8000);
+  async save({ id, vector, ...m }) {
+    await post(`${await this.base()}/vectors/upsert`, { vectors: [{ id: `${this.desk}:${id}`, values: vector, metadata: { ...m, desk: this.desk } }], namespace: 'trades' }, undefined, 8000);
   }
-  async recall(agent, vector, { kind, k = 12 } = {}) {
-    const filter = { viewer: { $eq: this.viewer }, agent: { $eq: agent }, ...(kind ? { kind: { $eq: kind } } : {}) };
-    const r = await (await post(`${await this.base()}/query`, { vector, topK: k, filter, includeMetadata: true, namespace: 'casino' }, undefined, 4000)).json();
-    return (r.matches ?? []).map((m) => ({ id: m.id, score: m.score, ...m.metadata }));
+  async recall(vector, k = 8) {
+    const r = await (await post(`${await this.base()}/query`, { vector, topK: k, filter: { desk: { $eq: this.desk } }, includeMetadata: true, namespace: 'trades' }, undefined, 5000)).json();
+    return (r.matches ?? []).filter((m) => m.score > 0.6).map((m) => ({ id: m.id, score: m.score, ...m.metadata }));
   }
+}
+
+/** Real headlines for the private desk, through the Exa connector. */
+export async function headlines(name, date, now = Date.now()) {
+  const { exa } = await discover(); if (!exa) throw new Error('no news connector');
+  const r = await (await post(`${exa}/search`, { query: `${name} NSE share news`, type: 'auto', category: 'news', numResults: 6, startPublishedDate: new Date(now - 7 * 86_400_000).toISOString() })).json();
+  return (r.results ?? []).filter((x) => x.title).map((x) => ({ d: (x.publishedDate ?? date).slice(0, 10), source: 'Newspaper', text: String(x.title).slice(0, 200) }));
 }
