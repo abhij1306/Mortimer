@@ -154,7 +154,7 @@ export class Casino {
     const versus = !you.folded, onlyYou = view.seats.every((x, j) => j === 0 || j === i || x.folded);
     const appeal = (x) => {
       let v = x.ev / scale + (this.rng() - 0.5) * 2 * c.noise;
-      if (x.type === 'raise') { v += c.aggression + (versus && foldiness.you ? (foldiness.you - 1) * 0.1 : 0) - (versus ? stake * 0.1 : 0); if (x.to === view.legal.maxTo) v -= 0.12; }
+      if (x.type === 'raise') { v += c.aggression + (versus && foldiness.you ? (foldiness.you - 1) * 0.07 : 0) - (versus ? stake * 0.1 : 0); if (x.to === view.legal.maxTo) v -= 0.12; }
       if (x.type === 'fold' && versus && onlyYou) v += stake * 0.1;
       return v;
     };
