@@ -13,13 +13,15 @@ export const live = (t) => t.seats.filter((s) => !s.folded);
 
 function pay(s, amount) { const a = Math.min(amount, s.stack); s.stack -= a; s.bet += a; s.total += a; if (s.stack === 0) s.allIn = true; return a; }
 
-export function startHand(t, rng) {
+/** `out`: seats that sit this hand out. */
+export function startHand(t, rng, out = []) {
   if (t.seats.some((s) => s.stack <= 0)) throw new Error('a player has no chips');
   t.button = (t.button + 1) % t.seats.length;
   t.deck = shuffledDeck(rng);
   for (const s of t.seats) Object.assign(s, { bet: 0, total: 0, folded: false, allIn: false, acted: false, raises: 0, cards: [t.deck.pop(), t.deck.pop()] });
   Object.assign(t, { board: [], street: 0, currentBet: BIG, minRaise: BIG, over: false, result: null });
-  const any = () => true, sb = nextSeat(t, t.button, any), bb = nextSeat(t, sb, any);
+  for (const i of out) Object.assign(t.seats[i], { folded: true, cards: null });
+  const any = (s) => !s.folded, sb = nextSeat(t, t.button, any), bb = nextSeat(t, sb, any);
   pay(t.seats[sb], SMALL); pay(t.seats[bb], BIG);
   t.toAct = nextSeat(t, bb, needsToAct(t));
   settleIfDone(t);

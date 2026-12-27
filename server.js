@@ -4,23 +4,60 @@ import { mkdir, readFile, writeFile, rename, readdir, stat, unlink } from 'node:
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Casino, Oops, newState } from './src/casino.js';
+import { SAL_SYSTEM, Sal, salMovePrompt, stepPrompt, tidySalMove } from './src/sal.js';
 import { REFLECT_SYSTEM, reflectPrompt, tidyReflection } from './src/brain.js';
 import { PineconeMemory, askModel, status } from './src/connectors.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const VIEWERS = path.join(process.env.DATA_DIR || path.join(ROOT, 'data'), 'viewers');
 const MODEL_DAILY = Number(process.env.MODEL_DAILY || 200); // AI model calls a day across all visitors; after that, instinct
-const PER_MINUTE = Number(process.env.PER_MINUTE || 60);
+const PER_MINUTE = Number(process.env.PER_MINUTE || 120);
 await mkdir(VIEWERS, { recursive: true });
 
 let day = '', calls = 0;
-async function think(ctx, backup) {
+async function ask(system, prompt) {
   const today = new Date().toISOString().slice(0, 10);
   if (day !== today) { day = today; calls = 0; }
   if (calls >= MODEL_DAILY) throw new Error('daily model allowance used');
   calls++;
-  return tidyReflection(await askModel(REFLECT_SYSTEM, reflectPrompt(ctx)), backup);
+  return askModel(system, prompt);
 }
+const think = async (ctx, backup) => tidyReflection(await ask(REFLECT_SYSTEM, reflectPrompt(ctx)), backup);
+const salMind = { step: (x) => ask(SAL_SYSTEM, stepPrompt(x)), move: async (x) => tidySalMove(await ask(SAL_SYSTEM, salMovePrompt(x))) };
+
+// ---- Sal works whether or not you are watching
+const AWAY = Number(process.env.AWAY_MINUTES || 10) * 60_000, running = new Set(), idle = new Map();
+async function casinoFor(id) { const conn = await status(); return { conn, c: new Casino(await load(id), { memory: conn.pinecone ? new PineconeMemory(id) : undefined, think: conn.model ? think : undefined }), mind: conn.model ? salMind : undefined }; }
+/** Plays a shift to the end, one small locked step at a time, so you can still take your seat back between steps. */
+async function runShift(id) {
+  if (running.has(id)) return;
+  running.add(id);
+  try {
+    for (let n = 0, on = true; on && n < 500; n++) on = await withLock(id, async () => {
+      const { c, mind } = await casinoFor(id); if (!c.s.sal.shift) return false;
+      await new Sal(c, { think: mind }).step(); await save(id, c.s); return !!c.s.sal.shift;
+    });
+  } catch (e) { console.error('shift:', e.message); } finally { running.delete(id); }
+}
+const watchdog = (id) => { clearTimeout(idle.get(id)); idle.set(id, setTimeout(() => { idle.delete(id); runShift(id); }, 20_000).unref()); }; // you closed the page: he carries on without you
+/** Sends Sal in for everyone who has left, at most one shift per absence. */
+export async function awayRound({ force = false } = {}) {
+  let sent = 0;
+  for (const f of await readdir(VIEWERS)) {
+    const id = f.slice(0, -5), p = path.join(VIEWERS, f); if (!UUID.test(id) || running.has(id)) continue;
+    const quiet = Date.now() - (await stat(p).catch(() => ({ mtimeMs: Date.now() }))).mtimeMs; if (!force && (quiet < AWAY || quiet > 3 * 86_400_000)) continue;
+    const go = await withLock(id, async () => {
+      const { c } = await casinoFor(id), { sal } = c.s; if (sal.shift) return true;
+      if (!sal.auto || c.s.hand < 3 || Date.now() - c.s.seen < AWAY || sal.reports.some((r) => r.at > c.s.seen && r.away)) return false;
+      new Sal(c).start({ away: true }); await save(id, c.s); return true;
+    });
+    if (go) { await runShift(id); if (++sent >= 25) break; }
+  }
+  return sent;
+}
+let rounding = false;
+setInterval(async () => { if (rounding) return; rounding = true; try { await awayRound(); } catch (e) { console.warn('away round:', e.message); } rounding = false; }, 60_000).unref();
+const NIGHT_KEY = randomUUID(); await writeFile(path.join(path.dirname(VIEWERS), 'night.key'), NIGHT_KEY, { mode: 0o600 }); // lets scripts/night-shift.js, on this machine, ask for a round
 
 const recent = new Map();
 function throttle(id) {
@@ -44,7 +81,9 @@ function withLock(id, fn) {
 (async () => { for (const f of await readdir(VIEWERS)) { const p = path.join(VIEWERS, f); if (Date.now() - (await stat(p)).mtimeMs > 21 * 86_400_000) await unlink(p); } })().catch((e) => console.warn('sweep:', e.message));
 
 const MOVES = {
-  deal: (c) => c.deal(), play: (c, b) => c.play(b), hint: (c) => c.hint(), bet: (c, b) => c.bet(b), accuse: (c, b) => c.accuse(b.id), sample: (c) => c.loadSample(),
+  deal: (c) => c.deal(), play: (c, b) => c.play(b), hint: (c) => c.hint(), bet: (c, b) => c.bet(b), accuse: (c, b) => c.accuse(b.id), sample: (c) => c.loadSample(), create: (c, b) => c.create(b), teach: (c, b) => c.teach(b),
+  salIn: (c) => new Sal(c).start(), salOut: (c) => new Sal(c).takeOver(),
+  salStep: async (c, b, mind) => { const sal = new Sal(c, { think: mind }), until = Date.now() + (b.hurry ? 8000 : 0); do await sal.step(); while (c.s.sal.shift && Date.now() < until); },
 };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 const FILES = { '/': 'index.html', '/app.js': 'app.js', '/portraits.js': 'portraits.js', '/style.css': 'style.css' };
@@ -68,6 +107,7 @@ export const server = http.createServer(async (req, res) => {
       });
     }
     if (req.method === 'GET' && pathname === '/healthz') return send(200, { ok: true });
+    if (req.method === 'POST' && pathname === '/night') { if (req.headers['x-night-key'] !== NIGHT_KEY) throw new Oops('That door goes to the kitchen.', 404); return send(200, { shifts: await awayRound({ force: true }) }); }
     const name = pathname.match(/^\/api\/(\w+)$/)?.[1];
     if (!name) throw new Oops('That door goes to the kitchen.', 404);
 
@@ -78,14 +118,13 @@ export const server = http.createServer(async (req, res) => {
       extra['set-cookie'] = `soul=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1814400${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`;
     }
     throttle(id);
-    const conn = await status();
-    const open = async () => new Casino(await load(id), { memory: conn.pinecone ? new PineconeMemory(id) : undefined, think: conn.model ? think : undefined });
+    const conn = await status(), open = async () => (await casinoFor(id)).c;
     if (req.method === 'GET' && name === 'state') {
       const out = await withLock(id, async () => {
-        const c = await open(), known = c.s.hand > 0;
+        const c = await open(), known = c.s.hand > 0 || c.s.sal.made;
         await c.overnight();
         if (known) await save(id, c.s);
-        return { events: c.drain(), view: c.view(), connectors: conn };
+        return { events: c.drain(), view: c.shown(), connectors: conn };
       });
       return send(200, out, undefined, extra);
     }
@@ -95,11 +134,12 @@ export const server = http.createServer(async (req, res) => {
     if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new Oops('Send JSON, sugar.', 415);
     const body = await readBody(req);
     const out = await withLock(id, async () => {
-      const c = await open();
-      await MOVES[name](c, body);
+      const { c, mind } = await casinoFor(id);
+      await MOVES[name](c, body, mind);
       c.s.seen = Date.now();
       await save(id, c.s);
-      return { events: c.drain(), view: c.view() };
+      if (c.s.sal.shift) watchdog(id);
+      return { events: c.drain(), view: c.shown() };
     });
     send(200, out, undefined, extra);
   } catch (e) {

@@ -1,13 +1,17 @@
 {
   "name": "tiltedsouls",
   "version": "1.0.0",
-  "description": "A tacky play-money casino where AI regulars remember how you play poker and trade shares in your soul. Runs on a Fly.io Sprite.",
+  "description": "After the AIs win, you build one agent, teach it, and it hustles for you in the tackiest casino left on Earth. Play money, runs on a Fly.io Sprite.",
   "type": "module",
   "scripts": {
     "start": "node server.js",
     "test": "node --test test/*.test.js",
-    "preview": "node scripts/build-preview.js"
+    "preview": "node scripts/build-preview.js",
+    "train": "node scripts/train.js",
+    "night": "node scripts/night-shift.js"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "license": "MIT"
 }

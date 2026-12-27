@@ -6,6 +6,9 @@ import { grade, options } from './odds.js';
 import { CAST, CLUES, PLAYERS } from './characters.js';
 import { LocalMemory, readBluff, readFold, spotVector } from './memory.js';
 import { believe, instinct } from './brain.js';
+import { LIMITS, VENUES, lessonsToOrder, newSal, readOrder } from './sal.js';
+import { COINS, historyOf, newFloor, positionValue, priceOf, settleCoins, settleFloor } from './floor.js';
+import { accepts, keeps, record } from './trust.js';
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const cards = (list) => list.map(cardName).join(' ');
@@ -26,12 +29,13 @@ export function newState() {
     v: 1, hand: 0, phase: 'between', table: newTable(['you', ...PLAYERS]),
     market: { price: 100, value: 100, rating: 0.5, history: [100], open: 100, holders: { chad: holder(9000, 60), granny: holder(12000, 80), ron: holder(6000, 40), fortuna: holder(6000, 0), tex: holder(6000, 0) } },
     wallet: 500, bets: [], offers: [], tape: [], memories: [], decisions: [], agents: Object.fromEntries(PLAYERS.map((id) => [id, { belief: 'Has not worked you out yet.', lines: null, known: false }])),
-    pact: null, nextAccuse: 0, stats: { hands: 0, won: 0, showdown: 0, foldPre: 0, up: 0, caught: 0 }, steaming: 0, lastHand: 'No hands yet.', thinker: 0, seen: Date.now(), goal: null, sample: false,
+    pact: null, nextAccuse: 0, stats: { hands: 0, won: 0, showdown: 0, foldPre: 0, up: 0, caught: 0 }, steaming: 0, lastHand: 'No hands yet.', thinker: 0, seen: Date.now(), sal: newSal(), trust: {}, floor: newFloor(), sample: false,
   };
 }
 
 export class Casino {
   constructor(state, { memory, think, rng = secureRandom, now = Date.now } = {}) {
+    state.sal = { ...newSal(), ...state.sal }; state.trust ??= {}; state.floor ??= newFloor(); // games saved before Sal learned to play
     Object.assign(this, { s: state, rng, now, think });
     this.local = new LocalMemory(state.memories);
     this.memory = memory ?? this.local;
@@ -44,15 +48,38 @@ export class Casino {
     const { s } = this, m = s.market, v = viewFor(s.table, 0);
     const canAccuse = s.phase === 'between' && s.hand > 0 && s.hand >= s.nextAccuse;
     return {
-      hand: s.hand, phase: s.phase, table: v, price: m.price, open: m.open, history: m.history.slice(-60), wallet: s.wallet, stats: s.stats, goal: s.goal, sample: s.sample,
+      hand: s.hand, phase: s.phase, table: v, price: m.price, open: m.open, history: m.history.slice(-60), wallet: s.wallet, stats: s.stats, sample: s.sample, sal: this.salView(),
       tape: s.tape.slice(-14), offers: s.phase === 'between' ? s.offers : [], bets: s.bets.map(({ label, side, stake, odds, left }) => ({ label, side, stake, odds, left })),
       holders: Object.entries(m.holders).map(([id, h]) => ({ id, name: CAST[id].name, job: CAST[id].job, shares: PLAYERS.includes(id) && !s.agents[id].known ? null : h.shares })),
       beliefs: PLAYERS.map((id) => ({ id, name: CAST[id].name, text: s.agents[id].belief, seen: this.local.all(id).length, last: this.local.all(id).at(-1)?.text ?? null })),
       canAccuse, accuseIn: Math.max(0, s.nextAccuse - s.hand),
     };
   }
+  salView() {
+    const { s } = this, { sal } = s, { shift } = sal;
+    return {
+      souls: PLAYERS.map((id) => ({ id, name: CAST[id].name, price: priceOf(s, id), history: historyOf(s, id).slice(-24) })), coins: Object.entries(COINS).map(([id, c]) => ({ id, ...c, price: priceOf(s, id), history: historyOf(s, id).slice(-24) })),
+      name: sal.name, hue: sal.hue, made: sal.made, buyin: sal.buyin, borrowed: sal.borrowed, bankroll: this.bankroll(), profit: this.bankroll() - sal.buyin - sal.borrowed, taken: sal.taken, history: sal.history.slice(-60), mix: sal.mix, style: sal.style, lessons: sal.lessons.map(({ id, text, heard }) => ({ id, text, heard })),
+      on: !!shift, limit: sal.limit, auto: sal.auto, plan: sal.plan, deal: sal.deal && { who: sal.deal.who, left: sal.deal.left }, notes: sal.notes.slice(-3), last: sal.last, reports: sal.reports.slice(-4),
+      shift: shift && { hands: shift.hands, watched: shift.watched, canLose: s.sal.limit, net: shift.net, venues: shift.venues, positions: shift.positions, bets: shift.bets, by: shift.by, away: shift.away, steps: shift.steps.map(({ tool, why, ok, by, result }) => ({ tool, why, ok, by, text: result?.summary ?? '' })) },
+    };
+  }
+  /** What the whole operation is worth right now, and how that compares with what went in. */
+  bankroll() { const { s } = this, k = s.sal.shift; return s.wallet + s.table.seats[0].stack + (s.phase === 'playing' ? s.table.seats[0].total ?? 0 : 0) + (s.sal.pocket ?? 0) + (k ? k.positions.reduce((n, p) => n + positionValue(p, priceOf(s, p.who)), 0) + k.bets.reduce((n, b) => n + b.stake, 0) : 0); }
+  tally() { const h = this.s.sal.history, b = this.bankroll(); if (h.at(-1) !== b) h.push(b); if (h.length > 120) h.shift(); }
+  /** Players name their agent. Everything the casino says uses that name. */
+  named(x) { const full = this.s.sal.name; return JSON.parse(JSON.stringify(x).replaceAll('Sal Commission', full).replace(/\bSal\b/g, full.split(' ')[0])); }
+  create({ name, hue, buyin, mix, style }) {
+    const { s } = this, { sal } = s;
+    if (sal.made) throw new Oops('You already have an agent. It is right there, sweating.', 409);
+    const n = String(name ?? '').replace(/[^\p{L}\p{N} '.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 18) || 'Sal Commission', b = Math.round(clamp(Number(buyin) || 1500, 500, 5000) / 100) * 100;
+    Object.assign(sal, { name: n, hue: [0, 1, 2, 3].includes(hue) ? hue : 0, made: true, buyin: b, history: [b] });
+    s.table.seats[0].stack = Math.min(BUY_IN, Math.round(b * 0.6)); s.wallet = b - s.table.seats[0].stack;
+    this.teach({ mix, style }); this.note(`${n} signed on for you with 🦞${b}. The House wishes you luck, and has made its own arrangements.`);
+  }
   emit(type, data = {}) { this.events.push({ ...data, type, view: this.view() }); }
-  drain() { const e = this.events; this.events = []; return e; }
+  drain() { const e = this.events; this.events = []; return this.named(e); }
+  shown() { return this.named(this.view()); }
   note(text, kind = 'news') { this.s.tape.push({ text, kind, hand: this.s.hand }); if (this.s.tape.length > 40) this.s.tape.shift(); }
 
   // ---- the market
@@ -77,16 +104,23 @@ export class Casino {
   // ---- poker
   async deal() {
     const { s } = this;
+    if (s.sal.shift) throw new Oops('Sal is in your seat. Take it back first.', 409);
     if (s.phase !== 'between') throw new Oops('There is already a hand going!', 409);
+    await this.start(false);
+  }
+  /** `bySal`: the hand is played by your agent, so it is never counted as your play. */
+  async start(bySal, sitOut = false) {
+    const { s } = this;
     s.hand++; s.phase = 'playing'; s.offers = [];
     s.market.open = s.market.price;
-    s.current = { log: [], score: [], potWhenIn: 0, foldPre: false };
-    startHand(s.table, this.rng);
-    this.emit('deal');
+    s.current = { log: [], score: [], foldPre: false, byYou: !bySal, seen: [], bets: 1 };
+    startHand(s.table, this.rng, sitOut ? [0] : []); s.current.out = sitOut;
+    this.emit('deal', { out: sitOut });
     await this.run();
   }
   async play(action) {
     const { s } = this;
+    if (s.sal.shift) throw new Oops('Sal is in your seat. Take it back first.', 409);
     if (s.phase !== 'playing' || s.table.toAct !== 0) throw new Oops('It is not your turn, sugar.', 409);
     const view = viewFor(s.table, 0), l = view.legal;
     if (!['fold', 'call', 'raise'].includes(action?.type)) throw new Oops('The dealer did not catch that.');
@@ -97,30 +131,39 @@ export class Casino {
       if (!Number.isFinite(action.to)) throw new Oops('Raise to how much?');
       move.to = clamp(Math.round(action.to), l.minTo, l.maxTo);
     }
-    const g = grade(view, move, this.rng);
+    await this.move(move);
+  }
+  async move(move, bySal = false, why = null) {
+    const { s } = this, view = viewFor(s.table, 0), l = view.legal;
     const spot = this.spot(view);
     const witnesses = s.table.seats.filter((x) => x.id !== 'you' && !x.folded).map((x) => x.id); // only regulars still in the hand remember it
-    s.current.log.push({ ...spot, did: move.type, witnesses, board: view.board, raised: move.type === 'raise' });
-    s.current.score.push(g);
-    s.decisions.push({ hand: s.hand, street: STREETS[view.street], cards: cards(view.seats[0].cards), board: cards(view.board), did: this.describe(move, l), better: this.describe(g.best, l), win: g.win, need: g.need, lost: g.lost, score: g.score, weight: g.weight, mistake: g.mistake, steaming: s.steaming > 0 });
-    if (s.decisions.length > 120) s.decisions.shift();
-    if (move.type === 'fold' && view.street === 0) s.current.foldPre = true;
-    const done = act(s.table, move);
-    this.emit('action', { ...done, did: done.type, name: 'You' });
+    s.current.log.push({ ...spot, did: move.type, witnesses, board: view.board, raised: move.type === 'raise', bySal });
+    if (!bySal) {
+      const g = grade(view, move, this.rng);
+      s.current.byYou = true;
+      s.current.score.push(g);
+      s.decisions.push({ hand: s.hand, street: STREETS[view.street], cards: cards(view.seats[0].cards), board: cards(view.board), did: this.describe(move, l), better: this.describe(g.best, l), win: g.win, need: g.need, lost: g.lost, score: g.score, weight: g.weight, mistake: g.mistake, steaming: s.steaming > 0 });
+      if (s.decisions.length > 120) s.decisions.shift();
+      if (move.type === 'fold' && view.street === 0) s.current.foldPre = true;
+    }
+    const alone = view.seats.filter((x, i) => i && !x.folded).length === 1, done = this.act(move);
+    this.emit('action', { ...done, did: done.type, name: bySal ? 'Sal' : 'You', bySal, why });
+    if (bySal) { const d = s.sal.deal; if (d && move.type === 'raise' && alone && s.table.seats.some((x) => x.id === d.who && !x.folded)) { record(s, 'sal', d.who, false); s.sal.deal = null; } return this.run(); }
     // Traders react to what everyone can see. The auditor's verdict waits until the hand is over, or the price would leak your cards.
     if (move.type === 'raise' && this.rng() < 0.6) this.trade('chad', 10 + Math.round(this.rng() * 15), this.pick(['CONFIDENCE! I love it!', 'Number go up, bro.', 'That is a power raise.']));
     if (move.type === 'fold' && view.street > 0 && this.rng() < 0.6) this.trade('chad', -10 - Math.round(this.rng() * 12), this.pick(['Weak hands! Literally!', 'I am OUT.', 'Bro folded.']));
     await this.run();
   }
+  act(move) { const { table, current } = this.s, street = table.street, done = act(table, move); if (table.street !== street) current.bets = 0; else if (done.type === 'raise') current.bets++; return done; }
   /** Sal whispers the odds, for a fee. He sees only what you see. */
   hint() {
     const { s } = this;
-    if (s.phase !== 'playing' || s.table.toAct !== 0) throw new Oops('Sal only whispers when it is your turn.', 409);
+    if (s.sal.shift || s.phase !== 'playing' || s.table.toAct !== 0) throw new Oops('Sal only whispers when it is your turn.', 409);
     if (s.wallet < 10) throw new Oops('Sal does not work for free. Or for that.', 409);
     s.wallet -= 10;
     const o = options(viewFor(s.table, 0), this.rng, { trials: 700 }), pct = (x) => `${Math.round(x * 100)}%`;
     const text = o.need ? `You win this about ${pct(o.win)} of the time. To call, you only need ${pct(o.need)}. ${o.win > o.need + 0.04 ? 'The price is right, champ.' : o.win < o.need - 0.04 ? 'Too rich for this, champ.' : 'Coin flip, champ.'}` : `You win this about ${pct(o.win)} of the time, and looking is free.`;
-    this.emit('sal', { text: `${text} That is $10.` });
+    this.emit('sal', { text: `${text} That is 🦞10.` });
   }
   describe(a, l) { return a.type === 'raise' ? `raise to ${a.to}` : a.type === 'fold' ? 'fold' : l.toCall ? `call ${l.toCall}` : 'check'; }
   spot(view, facing = view.legal.toCall > 0, ratio = view.legal.toCall / Math.max(1, view.pot)) {
@@ -132,17 +175,18 @@ export class Casino {
   /** One regular's decision, made from its own view, its own memories of you, and its secret stake in you. */
   async decide(i) {
     const { s } = this, view = viewFor(s.table, i), me = view.seats[i], c = CAST[me.id], you = view.seats[0];
-    const loose = {}, foldiness = {};
+    const loose = {}, foldiness = {}, file = `${me.id}${s.sal.shift ? '@sal' : ''}`; // they keep a separate file on Sal
+    const deal = s.sal.shift && s.sal.deal?.who === me.id ? s.sal.deal : null, honest = deal && keeps(s, me.id, 'sal', { left: deal.left, prize: view.pot });
     let because = null;
     if (!you.folded) {
       if (!you.allIn) {
-        const like = await this.recall(me.id, this.spot(view, true, 0.4).vector, 'faced');
+        const like = await this.recall(file, this.spot(view, true, 0.4).vector, 'faced');
         const fold = readFold(like);
         foldiness.you = clamp((fold / 0.38) * c.bully, 0.4, 2.3);
         if (like.length >= 4 && fold > 0.5) because = `remembers you folding in ${like.filter((m) => m.did === 'fold').length} of ${like.length} spots like this`;
       }
       if (you.raises) {
-        const like = await this.recall(me.id, this.spot(view, false, 0).vector, 'raised');
+        const like = await this.recall(file, this.spot(view, false, 0).vector, 'raised');
         const bluff = readBluff(like);
         loose.you = clamp((1 + (bluff - 0.3) * 3) * c.loose, 0.5, 2.6);
         if (like.some((m) => m.shown === 'bluff') && bluff > 0.4) because = 'remembers catching you bluffing';
@@ -154,22 +198,23 @@ export class Casino {
     const versus = !you.folded, onlyYou = view.seats.every((x, j) => j === 0 || j === i || x.folded);
     const appeal = (x) => {
       let v = x.ev / scale + (this.rng() - 0.5) * 2 * c.noise;
-      if (x.type === 'raise') { v += c.aggression - me.raises * 0.25 + (versus && foldiness.you ? (foldiness.you - 1) * 0.07 : 0) - (versus ? stake * 0.1 : 0); if (x.to === view.legal.maxTo) v -= 0.12; }
+      if (x.type === 'raise') { v += c.aggression - me.raises * 0.25 + (versus && foldiness.you ? (foldiness.you - 1) * 0.07 : 0) - (versus ? stake * 0.1 : 0); if (x.to === view.legal.maxTo) v -= 0.12; if (deal && onlyYou) v += honest ? -0.6 : 0.1; }
       if (x.type === 'fold' && versus && onlyYou) v += stake * 0.1;
       return v;
     };
     const best = o.options.map((x) => [appeal(x), x]).reduce((a, b) => (b[0] > a[0] ? b : a))[1];
     return { move: best.type === 'raise' ? { type: 'raise', to: best.to } : { type: best.type }, because: best.type === 'raise' && versus ? because : best.type === 'call' && you.raises ? because : null };
   }
-  async recall(agent, vector, kind) {
-    try { return await this.memory.recall(agent, vector, { kind }); } catch (e) { console.warn('memory: using the local copy,', e.message); return this.local.recall(agent, vector, { kind }); }
+  async recall(agent, vector, kind, k = 12) {
+    try { return await this.memory.recall(agent, vector, { kind, k }); } catch (e) { console.warn('memory: using the local copy,', e.message); return this.local.recall(agent, vector, { kind, k }); }
   }
   async run() {
     const t = this.s.table;
     let street = t.street;
     while (!t.over && t.toAct !== 0) {
       const i = t.toAct, id = t.seats[i].id, { move, because } = await this.decide(i);
-      const done = act(t, move), bank = done.type === 'check' ? 'call' : done.type;
+      const before = viewFor(t, i), done = this.act(move), bank = done.type === 'check' ? 'call' : done.type;
+      this.watch(id, before, done);
       if (because && this.s.agents[id]) this.s.agents[id].why = because;
       const chatty = done.type === 'raise' || this.rng() < 0.4;
       this.emit('action', { ...done, did: done.type, name: CAST[id].name, because, line: chatty && done.type !== 'check' ? this.pick(this.s.agents[id].lines?.[bank] ?? CAST[id][bank]) : null });
@@ -178,17 +223,35 @@ export class Casino {
     if (t.over) await this.finish();
   }
 
+  /** Sal stands behind you and takes notes on everyone, whether or not he is playing. He sees only what the table sees. */
+  watch(id, view, done) {
+    const { s } = this, me = view.seats[view.me], toCall = view.legal.toCall, facing = toCall > 0 && (view.street > 0 || s.current.bets > 1), n = view.seats.filter((x) => !x.folded).length - 1;
+    if (facing || done.type === 'raise') s.current.seen.push({ id, did: done.type, price: facing ? toCall / view.pot : null, street: view.street, board: view.board, vector: spotVector({ street: view.street, facing, ratio: toCall / Math.max(1, view.pot), pot: view.pot, opponents: n, raises: me.raises, position: 0.5, stack: me.stack, steaming: false, board: view.board }) });
+    const d = s.sal.deal;
+    if (s.sal.shift && d?.who === id && done.type === 'raise' && n === 1 && !view.seats[0].folded) { s.sal.deal = null; record(s, id, 'sal', false); this.note(`${CAST[id].name} broke the truce with Sal. Sal is writing it down.`, 'whisper'); this.emit('pact', { text: s.tape.at(-1).text }); }
+  }
+
   // ---- after the hand: memories, audit, trades, scheming, bets
+  /** The House takes 4% of every pot that saw a flop, at most 40. It has a yacht to run, and no sea. */
+  rake() {
+    const t = this.s.table, r = t.result, cut = t.board.length ? Math.min(40, Math.floor(r.pot * 0.04)) : 0; r.rake = {};
+    for (const [id, won] of Object.entries(r.won)) { const x = Math.floor((cut * won) / r.pot); r.rake[id] = x; r.net[id] -= x; t.seats.find((q) => q.id === id).stack -= x; }
+    if (r.rake.you && !this.s.sal.shift) this.s.sal.taken += r.rake.you;
+  }
   async finish() {
+    this.rake();
     const { s } = this, t = s.table, r = t.result, view = viewFor(t, 0), you = t.seats[0];
     s.phase = 'settling';
     const names = Object.entries(r.won).sort((a, b) => b[1] - a[1]).map(([id]) => (id === 'you' ? 'You' : CAST[id].name));
     const top = Object.entries(r.won).sort((a, b) => b[1] - a[1])[0][0];
-    s.lastHand = `${names.join(' and ')} won ${r.pot}${r.hands[top] ? ` with ${r.hands[top]}` : ', nobody showed'}. The player ${you.folded ? 'folded' : r.net.you > 0 ? `won ${r.net.you}` : r.net.you < 0 ? `lost ${-r.net.you}` : 'broke even'}.`;
+    s.lastHand = `${names.join(' and ')} won ${r.pot}${r.hands[top] ? ` with ${r.hands[top]}` : ', nobody showed'}. The player ${s.current.out ? 'sat out' : you.folded ? 'folded' : r.net.you > 0 ? `won ${r.net.you}` : r.net.you < 0 ? `lost ${-r.net.you}` : 'broke even'}.`;
     this.emit('result', { winners: Object.keys(r.won), pot: r.pot, hand: r.hands[top] ?? null, showdown: r.showdown, net: r.net.you, line: top === 'you' ? null : { who: top, text: this.pick(CAST[top].win) } });
 
+    settleFloor(s, { result: r, allIn: t.seats.some((x) => x.allIn), out: !!s.current.out }, this.rng, (text, kind) => this.note(text, kind));
+    this.tally();
     const caught = await this.remember(view);
     const before = s.market.price;
+    if (!s.current.byYou) { this.rebuy(); this.coins(); s.phase = 'between'; this.makeOffers(); s.current = null; this.emit('ready'); return; } // Sal's hands are not your play: no audit, no trades, no bets settled
     this.audit();
     await this.scheme();
     s.steaming = r.net.you <= -250 ? 3 : Math.max(0, s.steaming - 1);
@@ -196,8 +259,8 @@ export class Casino {
     st.hands++; for (const k of ['won', 'showdown', 'foldPre', 'up', 'caught']) if (rec[k]) st[k]++;
     this.settleBets(rec);
     this.rebuy();
+    this.coins();
     s.phase = 'between';
-    if (s.hand % 5 === 0) this.setGoal();
     this.makeOffers();
     s.current = null;
     this.emit('ready');
@@ -209,14 +272,18 @@ export class Casino {
     const records = [];
     s.current.log.forEach((d, n) => {
       let shown = null;
-      if (d.raised && shownCards) { shown = equity(shownCards, d.board, [0.6], this.rng, 200) < 0.42 ? 'bluff' : 'value'; if (shown === 'bluff') caught = true; }
+      if (d.raised && shownCards) { shown = equity(shownCards, d.board, [0.6], this.rng, 200) < 0.42 ? 'bluff' : 'value'; if (shown === 'bluff' && !d.bySal) caught = true; }
       const where = ['before the flop', 'on the flop', 'on the turn', 'on the river'][d.street];
-      const text = `Hand ${s.hand}, ${where}: ${d.kind === 'faced' ? `facing a bet of ${Math.round(d.ratio * 100)}% of the pot, ` : ''}the player ${{ fold: 'folded', call: d.kind === 'faced' ? 'called' : 'checked', raise: 'raised' }[d.did]}${shown === 'bluff' ? ' with nothing much. It was a bluff!' : shown === 'value' ? ' and really had it' : ''}.`;
+      const text = `Hand ${s.hand}, ${where}: ${d.kind === 'faced' ? `facing a bet of ${Math.round(d.ratio * 100)}% of the pot, ` : ''}${d.bySal ? 'Sal' : 'the player'} ${{ fold: 'folded', call: d.kind === 'faced' ? 'called' : 'checked', raise: 'raised' }[d.did]}${shown === 'bluff' ? ' with nothing much. It was a bluff!' : shown === 'value' ? ' and really had it' : ''}.`;
       for (const agent of d.witnesses) {
-        const base = { agent, hand: s.hand, did: d.did, shown, text, source: 'seen', vector: d.vector };
+        const base = { agent: d.bySal ? `${agent}@sal` : agent, hand: s.hand, did: d.did, shown, text, source: 'seen', vector: d.vector };
         if (d.kind === 'faced') records.push({ ...base, id: `${s.hand}-${n}-${agent}-f`, kind: 'faced' });
         if (d.raised) records.push({ ...base, id: `${s.hand}-${n}-${agent}-r`, kind: 'raised' });
       }
+    });
+    s.current.seen.forEach((d, n) => {
+      const seat = s.table.seats.find((x) => x.id === d.id), shown = d.did === 'raise' && view.result.showdown && !seat.folded ? (equity(seat.cards, d.board, [0.6], this.rng, 160) < 0.42 ? 'bluff' : 'value') : null;
+      records.push({ id: `${s.hand}-${n}-sal-${d.id}`, agent: 'sal', kind: `r-${d.id}`, hand: s.hand, did: d.did, price: d.price, shown, source: 'seen', vector: d.vector, text: `Hand ${s.hand}, ${STREETS[d.street]}: ${CAST[d.id].name} ${d.price ? `faced a bet and ${{ fold: 'folded', call: 'called', raise: 'raised' }[d.did]}` : 'bet'}${shown ? `, and it was ${shown === 'bluff' ? 'a bluff' : 'real'}` : ''}.` });
     });
     await this.store(records);
     return caught;
@@ -258,10 +325,15 @@ export class Casino {
       if (plan.rumour) this.rumour(id, plan.rumour);
     }
     await this.gossip();
-    if (s.pact && s.hand >= s.pact.until) { const [a, b] = s.pact.members.map((x) => CAST[x].name); this.note(`It comes out that ${a} and ${b} had a secret deal to ${s.pact.kind === 'dump' ? 'crash' : 'pump'} you.`, 'whisper'); this.emit('pact', { text: s.tape.at(-1).text }); s.pact = null; }
+    if (s.pact) { // each round, each partner keeps the deal or quietly sells the other out
+      const { members, kind, until } = s.pact, way = kind === 'dump' ? -1 : 1, left = until - s.hand + 1, kept = members.map((id, k) => keeps(s, id, members[1 - k], { left, prize: Math.abs(m.holders[id].shares) * 6 }));
+      members.forEach((id, k) => { record(s, id, members[1 - k], kept[k]); this.trade(id, way * (kept[k] ? 15 : -35)); });
+      const [a, b] = members.map((x) => CAST[x].name), rat = kept.indexOf(false);
+      if (rat >= 0 || left <= 1) { this.note(kept.every((x) => !x) ? `${a} and ${b} had a secret deal, and betrayed each other at exactly the same time.` : rat >= 0 ? `${[a, b][rat]} betrayed ${[a, b][1 - rat]} on a secret deal to ${kind === 'dump' ? 'crash' : 'pump'} you. It will not be forgotten.` : `It comes out that ${a} and ${b} had a secret deal to ${kind === 'dump' ? 'crash' : 'pump'} you, and both kept it. Touching.`, 'whisper'); this.emit('pact', { text: s.tape.at(-1).text }); s.pact = null; }
+    }
     if (!s.pact) {
       const side = (sign) => PLAYERS.filter((id) => m.holders[id].shares * sign >= 30), shorts = side(-1), longs = side(1), group = shorts.length > 1 ? shorts : longs;
-      if (group.length > 1 && this.rng() < 0.35) {
+      if (group.length > 1 && this.rng() < 0.35 && accepts(s, group[0], group[1]) && accepts(s, group[1], group[0])) {
         s.pact = { members: group.slice(0, 2), kind: group === shorts ? 'dump' : 'pump', until: s.hand + 3 };
         this.note('Two of the regulars were seen whispering by the ice machine.', 'whisper'); this.emit('whisper', { text: s.tape.at(-1).text });
       }
@@ -295,7 +367,7 @@ export class Casino {
       const n = -h.shares; h.shares = 0; h.cash -= n * m.price; s.wallet += 100;
       if (s.pact?.members.includes(id)) s.pact = null;
       this.setPrice(m.price * Math.exp((n / FLOAT) * 0.5 + 0.04));
-      this.note(`CAUGHT! ${name} was betting on your crash, and had to buy back ${n} shares. You get a $100 reward.`, 'buy');
+      this.note(`CAUGHT! ${name} was betting on your crash, and had to buy back ${n} shares. You get a 🦞100 reward.`, 'buy');
     } else {
       this.setPrice(m.price * 0.95);
       this.note(`WRONG! ${name} ${h.shares > 0 ? `owns ${h.shares} shares of your soul and is deeply hurt` : 'was not betting against you'}. Your shares slip.`, 'sell');
@@ -321,13 +393,13 @@ export class Casino {
     if (s.phase !== 'between') throw new Oops('Bets are closed while the cards are out.', 409);
     const o = s.offers.find((x) => x.key === key);
     if (!o || !['yes', 'no'].includes(side)) throw new Oops('Fingers does not offer that one.');
-    if (![25, 50, 100].includes(stake)) throw new Oops('Bets are $25, $50 or $100.');
+    if (![25, 50, 100].includes(stake)) throw new Oops('Bets are 25, 50 or 100.');
     if (stake > s.wallet) throw new Oops('Your wallet says no.', 409);
     if (s.bets.length >= 3) throw new Oops('Three bets at a time. Fingers only has eight fingers.', 409);
     if (s.bets.some((b) => b.key === key)) throw new Oops('You already have a bet on that.', 409);
     s.wallet -= stake;
     s.bets.push({ key, side, stake, odds: o[side], label: o.label, left: o.hands });
-    this.emit('bet', { text: `Fingers takes your $${stake}. "Pleasure doing business."` });
+    this.emit('bet', { text: `Fingers takes your 🦞${stake}. "Pleasure doing business."` });
   }
   settleBets(rec) {
     const { s } = this;
@@ -337,19 +409,41 @@ export class Casino {
       if (!happened && b.left > 0) return true;
       const won = (b.side === 'yes') === happened, pays = won ? Math.round(b.stake * b.odds) : 0;
       s.wallet += pays;
-      this.note(won ? `Fingers pays you $${pays}: ${b.label.toLowerCase()} (${b.side}).` : `Fingers keeps your $${b.stake}: ${b.label.toLowerCase()} (${b.side}).`, won ? 'buy' : 'sell');
+      this.note(won ? `Fingers pays you 🦞${pays}: ${b.label.toLowerCase()} (${b.side}).` : `Fingers keeps your 🦞${b.stake}: ${b.label.toLowerCase()} (${b.side}).`, won ? 'buy' : 'sell');
       this.emit('betResult', { won, pays, text: s.tape.at(-1).text });
       return false;
     });
   }
+  coins() { settleCoins(this.s, this.printed ?? 0, this.rng, (text, kind) => this.note(text, kind)); this.printed = 0; }
   rebuy() {
     const { s } = this;
+    s.table.seats[0].stack += s.sal.pocket ?? 0; s.sal.pocket = 0; // chips Sal kept off the table come back
     for (const seat of s.table.seats) if (seat.stack < BIG) {
-      seat.stack = BUY_IN;
-      if (seat.id === 'you') { this.setPrice(s.market.price * 0.9); this.note('BAILOUT! The house gives you a fresh 1,000 in chips. Shareholders are furious.', 'sell'); }
+      this.printed = (this.printed ?? 0) + BUY_IN; if (seat.id === 'you') s.sal.borrowed += BUY_IN - seat.stack; seat.stack = BUY_IN;
+      if (seat.id === 'you' && !s.current.byYou) this.note('Sal lost your whole stack. The house prints you a fresh 1,000 and asks no questions.', 'sell'); // his bust, not a verdict on you
+      else if (seat.id === 'you') { this.setPrice(s.market.price * 0.9); this.note('BAILOUT! The house gives you a fresh 1,000 in chips. Shareholders are furious.', 'sell'); }
       else this.note(`${CAST[seat.id].name} is broke, and ${{ ron: 'pawns the second-best jumpsuit', fortuna: 'sells a crystal ball, slightly cracked', tex: 'mortgages the horse' }[seat.id]} for 1,000 more.`, 'news');
       this.emit('bust', { who: seat.id, text: s.tape.at(-1).text });
     }
+  }
+
+  // ---- teaching your agent
+  teach({ text, forget, mix, style, limit, auto, seen, moment, verdict }) {
+    const { sal } = this.s, add = (l) => { sal.lessons.push({ id: ++sal.lessonId, ...l }); if (sal.lessons.length > 8) sal.lessons.shift(); };
+    if (typeof text === 'string') { const t = text.replace(/\s+/g, ' ').trim().slice(0, 140); if (t) add({ text: t, ...readOrder(t) }); }
+    if (Number.isInteger(forget)) sal.lessons = sal.lessons.filter((x) => x.id !== forget);
+    if (mix && typeof mix === 'object') for (const v of VENUES) if ([0, 1, 2].includes(mix[v])) sal.mix[v] = mix[v];
+    if (['safe', 'normal', 'wild'].includes(style)) sal.style = style;
+    if (Number.isInteger(moment) && ['more', 'never'].includes(verdict)) { // feedback on something it really did
+      const m = sal.reports.at(-1)?.moments[moment]; if (!m) throw new Oops('It does not remember that one.');
+      sal.lessons = sal.lessons.filter((x) => (x.never ?? x.more) !== m.tag);
+      add({ text: `${verdict === 'more' ? 'More of this' : 'Never again'}: ${m.what}.`, [verdict]: m.tag, heard: verdict === 'more' ? 'look for it, and stake more on it' : m.tag.startsWith('poker:') ? 'stop bluffing that one' : 'never do it' });
+    }
+    if (LIMITS.includes(limit) && !sal.shift) sal.limit = limit;
+    if (typeof auto === 'boolean') sal.auto = auto;
+    if (seen) for (const r of sal.reports) r.seen = true;
+    sal.order = lessonsToOrder(sal); sal.plan.style = sal.order.style ?? 'normal';
+    const { avoid } = sal.order; if (avoid && sal.plan.leans[avoid]?.lean === 'steal') delete sal.plan.leans[avoid];
   }
 
   // ---- the broker: the useful bit
@@ -365,18 +459,11 @@ export class Casino {
       worst: [...bad].sort((a, b) => b.lost - a.lost).slice(0, 3).map(({ hand, street, cards, board, did, better, win, need, lost, mistake }) => ({ hand, street, cards, board, did, better, win, need, lost, mistake })),
     };
   }
-  setGoal() {
-    const top = this.review().leaks[0], s = this.s;
-    if (!top) return;
-    s.goal = { key: top.key, name: top.name, drill: top.drill };
-    this.emit('sal', { text: `Psst. It's Sal. You are leaking money by ${top.name.toLowerCase()}. ${top.drill}` });
-  }
-
   /** While you are away the regulars keep trading and talking, and Sal has a briefing ready when you return. */
   async overnight() {
     const { s } = this, away = this.now() - s.seen;
     s.seen = this.now();
-    if (away < 6 * 3_600_000 || s.phase !== 'between' || !s.hand) return;
+    if (away < 6 * 3_600_000 || s.sal.shift || s.phase !== 'between' || !s.hand) return;
     const from = s.market.price;
     s.market.open = from;
     await this.scheme(); await this.gossip();

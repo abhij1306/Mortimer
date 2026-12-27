@@ -41,6 +41,19 @@ test('a visitor plays, and the regulars use Pinecone and the model through the g
   const s = await v('state'); assert.equal(s.view.hand, 4); assert.ok(s.view.beliefs.some((b) => b.text === 'Smells like a caller.'));
   assert.ok((await v('review')).decisions >= 4);
 });
+test('Sal works through the gateway, survives you leaving, and does a night round', async () => {
+  const v = visitor(); await v('create', { name: 'Lou', buyin: 1500 }); await v('teach', { text: 'play safe', limit: 250 }); let r = await v('salIn', {}); assert.equal(r.view.sal.on, true);
+  assert.equal((await v('deal', {})).code, 409); assert.equal((await v('teach', { text: 'be bold' })).code, 200);
+  for (let n = 0; r.view.sal.on && n < 200; n++) { r = await v('salStep', { hurry: n > 5 }); assert.equal(r.code, 200, r.error); }
+  assert.equal(r.view.sal.on, false); assert.equal(r.view.sal.reports.length, 1); assert.ok(r.view.sal.reports[0].net >= -270);
+  await v('salIn', {}); r = await v('salOut', {}); assert.equal(r.view.sal.on, false);
+  assert.equal((await fetch(`${site}/night`, { method: 'POST' })).status, 404);
+  const { awayRound } = await import('../server.js'), { readdir, readFile, writeFile } = await import('node:fs/promises'), dir = path.join(process.env.DATA_DIR, 'viewers');
+  for (const f of await readdir(dir)) { const p = path.join(dir, f), s = JSON.parse(await readFile(p, 'utf8')); s.seen -= 3_600_000; await writeFile(p, JSON.stringify(s)); }
+  const sent = await awayRound({ force: true }); assert.ok(sent >= 1); assert.equal(await awayRound({ force: true }), 0, 'one shift per absence');
+  const night = path.join(import.meta.dirname, '../scripts/night-shift.js'), { execFile } = await import('node:child_process');
+  const out = await new Promise((ok, no) => execFile(process.execPath, [night], { env: { ...process.env, PORT: server.address().port } }, (e, o) => (e ? no(e) : ok(o)))); assert.match(out, /200/);
+});
 test('visitors are separate and bad requests are refused', async () => {
   const a = visitor(), b = visitor(); await a('deal', {});
   assert.equal((await b('state')).view.hand, 0);

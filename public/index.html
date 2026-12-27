@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tilted Souls Casino</title>
-<meta name="description" content="A gloriously tacky casino where the regulars play poker with you and trade shares in your soul.">
+<meta name="description" content="The AIs won. Nobody works. Your agent hustles for you in the tackiest casino left on Earth.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦩</text></svg>">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee+Shade&family=Bungee&family=Monoton&family=Rubik:wght@500;800&display=swap">
 <link rel="stylesheet" href="/style.css">
@@ -14,16 +14,18 @@
   <span class="bird" data-bird></span>
   <h1><span class="tilted">Tilted</span><span class="souls">Souls</span></h1>
   <span class="bird flip" data-bird></span>
-  <p>Casino &amp; Soul Exchange</p>
+  <div class="skyline" id="skyline"></div>
+  <p>The last casino on Earth. The House is Totally Fine AI.</p>
 </header>
 <div class="led" aria-hidden="true"><div id="led"></div></div>
 
 <main>
-  <section class="exchange" aria-label="Your share price">
-    <div><h2>Your soul</h2><p class="price"><span id="price">$100.00</span> <b id="change">0.0%</b></p></div>
+  <section class="exchange" aria-label="Your bankroll">
+    <div><h2>Bankroll</h2><p class="price"><span id="price">🦞1500</span></p></div>
     <svg id="chart" viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true"></svg>
-    <p class="wallet">Wallet <b id="wallet">$500</b></p>
+    <p class="wallet">Profit <b id="change">0</b></p>
   </section>
+  <section class="agent" id="agent" aria-label="Your agent"></section>
 
   <section class="table" id="table" aria-label="Poker table">
     <div class="regulars" id="regulars"></div>
@@ -45,32 +47,33 @@
         <div class="quick"><button data-size="0.5">½ pot</button><button data-size="1">Pot</button><button data-size="99">All in</button></div>
       </div>
       <div class="moves"><button id="fold">Fold</button><button id="call">Check</button><button id="raise">Raise</button></div>
-      <button class="whisper" id="hint">Psst, Sal? What are my odds? <small>$10</small></button>
+      <button class="whisper" id="hint">Psst, Sal? What are my odds? <small>🦞10</small></button>
     </div>
-    <button class="deal" id="deal" hidden>Deal me in</button>
+    <button class="deal" id="deal" hidden>Play a hand yourself</button>
     <button class="skip" id="skip" hidden>Hurry it up</button>
   </section>
 
   <nav role="tablist" id="tabs">
-    <button role="tab" data-tab="tape" aria-selected="true">Tape</button><button role="tab" data-tab="bookie">Bookie</button><button role="tab" data-tab="schemers">Schemers</button><button role="tab" data-tab="sal">Sal</button>
+    <button role="tab" data-tab="sal" aria-selected="true">Teach</button><button role="tab" data-tab="market">Market</button><button role="tab" data-tab="tape">Tape</button><button role="tab" data-tab="bookie">Bookie</button><button role="tab" data-tab="schemers">Rivals</button>
   </nav>
   <section class="panel" id="panel" role="tabpanel"></section>
-  <footer><p>Play money only. Souls are not transferable outside the car park.</p><p id="powered"></p></footer>
+  <footer><p>Play money only. Lobsterlings, Toasterium, Prawnzi and the souls are made up: no real crypto, no real prices, nothing to buy.</p><p id="powered"></p></footer>
 </main>
 
 <div class="toast" id="toast" role="status" hidden></div>
 <dialog id="intro">
   <div data-bird class="bird"></div>
-  <h2>Welcome in, sugar</h2>
-  <ul>
-    <li><b>Play poker</b> against three regulars. They remember what you do.</li>
-    <li><b>You are the stock.</b> Everyone here trades shares in your soul. The price follows good decisions, not lucky cards.</li>
-    <li><b>Somebody is betting on your crash.</b> Read the clues and accuse them.</li>
-  </ul>
-  <button id="enter" class="deal">Walk in clean</button>
-  <button id="enterPast">Walk in with a made-up shady past</button>
-  <small>The shady past gives them memories of you right away.</small>
+  <h2>The AIs won. Drinks are half price.</h2>
+  <p>One AI company is left on Earth, and it runs the casino. Nobody works. Everyone builds an agent, teaches it to hustle, and hopes.</p>
+  <label>Name your agent <input id="aName" maxlength="18" placeholder="Sal Commission" autocomplete="off"></label>
+  <div class="faces" id="aFaces" role="group" aria-label="Pick a face"></div>
+  <label>Buy-in <b id="aBuyin">🦞1500</b><input type="range" id="aSlider" min="500" max="5000" step="100" value="1500"></label>
+  <p>What may it touch?</p>
+  <div class="mix" id="aMix"></div>
+  <button id="enter" class="deal">Unleash it</button>
+  <small>Play money only. Nothing here is real, including the coins.</small>
 </dialog>
+<dialog id="report"></dialog>
 <script type="module" src="/app.js"></script>
 </body>
 </html>
