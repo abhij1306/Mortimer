@@ -7,7 +7,8 @@ import { refreshChain } from './data/chain.js';
 import { refreshVol } from './data/vol.js';
 import { forge, lay } from './forge.js';
 import { howOften, position, sameDates, since } from './facts.js';
-import { better, lookalikes, ofRule, versions } from './ghosts.js';
+import { better, lookalikes, looks, ofRule, versions } from './ghosts.js';
+import { exam, marks, mistakes, more, rehearse } from './learn.js';
 import { MEASURES, chart, newest, readRule, sig, testRule, together, trade } from './lab.js';
 import { mend } from './mend.js';
 import { STRUCTURES, pastOdds, price, termAt, testStructure } from './options.js';
@@ -53,7 +54,7 @@ export class Market {
       await attempt('chain', async () => { await refreshChain(extra.chain, Object.keys(this.data)); await this.write('chain', extra.chain); });
       await attempt('options', async () => { await refreshVol(this.vol); await this.write('vol', this.vol); });
     }
-    attach(this.data, extra); this.looks = null; this.table = null; this.built = {}; this.faults = faults; return this.status();
+    attach(this.data, extra); this.looks = null; this.ledger = null; this.table = null; this.built = {}; this.faults = faults; return this.status();
   }
   async newest(lib, coins, upto, main, path, read) {
     const jobs = []; for (const s of coins) { const k = lib.coins[s]; if (!k) continue; const end = k.from + k[main].length - 1; for (let d = Math.max(end + 1, upto - 45); d <= upto; d++) jobs.push([s, d]); }
@@ -100,7 +101,7 @@ export class Market {
   }
 
   /** What became of past trades that looked the same on their first day. */
-  async ghosts({ code, ...a }) { return a.rule ? ofRule(this, { ...a, built: await this.tools(code) }) : lookalikes(this, a); }
+  async ghosts({ code, method, ...a }) { return a.rule ? ofRule(this, { ...a, built: await this.tools(code) }) : lookalikes(this, a); }
 
   versions(a) { return versions(this, a); }
   mend({ rule }) { return mend(this.data, rule); }
@@ -122,6 +123,12 @@ export class Market {
     const rows = this.structures().map((s) => { const r = this.testOptions({ spec: { structure: s.id, days: 30, near_delta: 0.4, far_delta: 0.15 } }); return { ...s, grade: r.grade, why: r.why, days: r.days_tested, from: r.from, won_pct: r.won_pct, average: r.average_result_pct_of_risk, first: r.first_half, second: r.second_half }; });
     return { as_of: v.published_on, priced_move_pct: swing(v.terms.find((t) => t.days === 30).volatility), real_move_pct: swing(v.bitcoin_really_moved.last_30_days), rows, cover: { strike: cover.legs[0].strike, cost: cover.pays, spot: cover.spot, paid_pct: paid.won_pct, days: paid.days_tested } };
   }
+  /** Every day of every coin with all nine traits. */
+  looks9() { return (this.looks ??= more(this.data, looks(this.data))); }
+  mistakes({ method }) { return mistakes(this, method); }
+  marks(a) { return marks(this, a); }
+  rehearse(a) { return rehearse(this, a); }
+  exam(a) { return exam(this, a); }
   howOften(a) { return howOften(this, a); }
   sameDates(a) { return sameDates(this, a); }
   since(a) { return since(this, a); }

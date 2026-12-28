@@ -50,6 +50,14 @@ He remembers you (`src/visitors.js`): the coins you said you hold, how you like 
 
 The owner can set aside a little AI money for visitors, off by default. A visitor's trade is then argued over live by several agents with real tools (`src/agent/door.js`), and ends in a ruling. The visitor supplies a coin and two numbers and no words. The money is set aside on disk before a fight starts, so a crowd can't go past the limit.
 
+## It marks its own homework
+
+When Mortimer says "82 of 100 trades like this lost money", is he any good at it? `src/learn.js` makes him answer thousands of old questions again, one for every coin on his list twice a month since 2019, each time knowing only what was known that day, and compares his odds with what happened.
+
+The owner can then send him to study (`src/agent/student.js`). He reads where he was most wrong on trades that ended before 2023, thinks of a change to how he picks similar days, rehearses up to six ideas on those years, and sends one into an exam on 2023 and 2024. Code marks it. A change stays only if it beats his present way by more than luck explains, whole months counted as single blocks, and every exam he has ever sat raises the bar. Years since 2025 are shown afterwards and decide nothing.
+
+A change that stays is used for the next visitor's question, and the owner can undo it. The only thing he can change is which past days count as alike: not the questions, the marks, the money, a limit or a permission. Nothing visitors say feeds into it, and it never runs on a schedule. Every attempt is on the "What works" page, the failures included. His first one failed.
+
 ## It builds its own instruments
 
 When the ready-made measures can't say what an agent means, it writes a small function of its own. The Sprite runs that code over every day of every coin since 2017, about 600,000 times, and hands back how its values spread. Then the idea has to survive the same tests as any other. The code, its author and its results are on the page under What works.

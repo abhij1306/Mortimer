@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict'; import { test } from 'node:test';
+import { method, study, undo } from '../src/agent/student.js'; import { Purse } from '../src/agent/money.js'; import { lookalikes, looks } from '../src/ghosts.js'; import { ASKS, FIRST, exam, mistakes, more, part, readMethod, sit, steps } from '../src/learn.js'; import { bars, claude, market, temp } from './kit.js';
+const day = (n) => new Date(Date.UTC(2018, 0, 1) + n * 86_400_000).toISOString().slice(0, 10);
+function long(cut) { const m = market(2900), names = ['BTC', 'ETH', 'TRX']; m.data = Object.fromEntries(names.map((s, k) => [s, bars(2900, { start: 100 * (k + 1), seed: 1 + k * 0.37, wave: 0.03 + k * 0.01 }).map((x, i) => ({ ...x, d: day(i), v: 1e8 * (1 + (i % 50) / 25) }))])); if (cut) for (const s of names) m.data[s] = m.data[s].slice(0, cut); m.asOf = m.data.BTC.at(-1).d; m.looks9 = () => (m.looks ??= more(m.data, looks(m.data))); return m; }
+const near = (m) => ({ ...m, call: async (op, a) => ({ mistakes: (x) => mistakes(m, x.method), rehearse: () => ({ to: a.to, learning_years: { now: { score: 0 }, then: { score: 2 } } }), exam: () => ({ to: { traits: ['trend'], cases: 40, years: 0 }, kept: m.pass, sat: a.sat, exam_years: { now: { score: 0 }, then: { score: 3 } } }), marks: () => ({}) })[op](a) });
+
+test('he is marked on the same odds he gives visitors, and only on what was known that day', () => {
+  const m = long(); m.looks9(); const all = sit(m, FIRST), pick = all.filter((x) => x.q === 0 && x.n >= 40).at(-20), i = m.data[pick.s].findIndex((b) => b.d === pick.d), then = long(i + 1), r = lookalikes(then, { coin: pick.s, hold: ASKS[0][0], stop: ASKS[0][1] }); assert.equal(r.past, pick.n); assert.equal(r.won_pct, Math.round(100 * pick.p));
+  const w = long(); for (const b of Object.values(w.data)) for (const x of b) if (x.d >= '2023-01-01') for (const k of ['o', 'h', 'l', 'c']) x[k] *= 1 + (x.d.charCodeAt(9) % 5) / 10; assert.deepEqual(mistakes(w, FIRST), mistakes(m, FIRST), 'nothing after 2022 can be seen while he learns');
+  assert.ok(part(all, 'exam').every((x) => x.d >= '2023-01-01' && x.over < '2025-01-01'));
+});
+test('a method can only be one of a few plain things', () => {
+  assert.throws(() => readMethod({ traits: ['trend', 'luck'], cases: 40, years: 0 })); assert.throws(() => readMethod({ traits: [], cases: 40, years: 0 })); assert.throws(() => readMethod({ traits: ['trend'], cases: 1, years: 0 })); assert.deepEqual(readMethod({ traits: ['bitcoin', 'trend'], cases: 40, years: 0, stop: 1, budget: 99 }), { traits: ['trend', 'bitcoin'], cases: 40, years: 0 }); assert.deepEqual(steps(FIRST).map((x) => x.length), [4, 3, 2]);
+});
+test('the same method never beats itself, and more exams make it harder', () => { const m = long(), to = { traits: ['trend'], cases: 40, years: 0 }; assert.equal(exam(m, { method: FIRST, to: FIRST }).kept, false); const [a, b] = [1, 5].map((sat) => exam(m, { method: FIRST, to, sat }).luck_pct); assert.ok(b >= a); });
+
+const up = (more = {}) => ({ calls: [['write_up', { title: 'Less is more', wrong: 'I was gloomy.', change: 'I looked at less.', result: 'It went as code says.', lesson: 'Look at less.', ...more }]] }), M = { traits: ['trend'], cases: 40, years: 0 };
+const go = async (script, state, pass) => { const m = long(); m.pass = pass; return study({ client: claude(script), purse: new Purse(`${await temp()}/p.json`), perDay: 4, model: 'claude-sonnet-5-6', effort: 'medium', call: near(m).call, state, on: '2026-12-28' }); };
+test('code decides if a change stays, one exam a session, and it can be undone', async () => {
+  const state = { settings: { day_budget: 4 } }, e = await go([{ calls: [['sit_exam', M]] }, { calls: [['rehearse', { ...M, because: 'Simpler.' }]] }, { calls: [['sit_exam', M]] }, { calls: [['sit_exam', M]] }, up({ wrong: 'I was wrong 4321 times.' }), up()], state, true); assert.equal(e.kept, true); assert.equal(e.wrong, 'I was gloomy.'); assert.equal(state.learned.exams, 1); assert.deepEqual(method(state), M); assert.deepEqual(state.settings, { day_budget: 4 });
+  undo(state); assert.deepEqual(method(state), FIRST); assert.throws(() => undo(state)); const f = await go([{ calls: [['rehearse', { ...M, because: 'Again.' }]] }, { calls: [['sit_exam', M]] }, up()], state, false); assert.equal(f.kept, false); assert.deepEqual(method(state), FIRST); assert.equal(state.learned.exams, 2, 'exams are counted for good, also after an undo');
+});

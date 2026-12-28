@@ -32,7 +32,7 @@ export function mount(state, u, ask) {
   <p class="tries">${TRY.map(([t, say]) => `<button type="button" data-type="${esc(say)}">${esc(t)}</button>`).join('')}</p>
   <section class="memory" id="memory" hidden></section>
   <p class="tally"><span id="tally">${esc(tally())}</span> ${sound()} <span class="notice">He remembers what you bring him, on this browser only, with no sign-up.</span></p>
-  ${shows.length ? `<section class="backroom"><h2>Behind the door</h2><p>Eight AI agents dig, then fight over every trade he can’t laugh off. Watch a real fight.</p><div class="bills">${shows.slice(0, 3).map(poster).join('')}</div></section>` : ''}`;
+  ${shows.length ? `<section class="backroom"><h2>Behind the door</h2><p>Eight AI agents dig, then fight over every trade he can’t laugh off. Watch a real fight.${st.learned?.entries.length ? ' Then see how he <button type="button" class="plain" data-go="strategies">marks his own homework</button>.' : ''}</p><div class="bills">${shows.slice(0, 3).map(poster).join('')}</div></section>` : ''}`;
   remembered(); lists(); for (const k of ['coin', 'hold', 'stop']) place(k, ui.dig[k]); let i = 0; tease = setInterval(() => { const p = $('.now.idle .huge', el); if (!p) return clearInterval(tease); if (document.hidden) return; p.textContent = TEASE[++i % TEASE.length]; p.classList.remove('lit'); void p.offsetWidth; p.classList.add('lit'); }, 4200);
   if (ask) judge({ ...ui.dig, link: true });
 }

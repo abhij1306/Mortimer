@@ -1,6 +1,7 @@
 // Small questions about real prices that people ask in ordinary words: how often does it move that much, does it always rise after Christmas, what is my position worth.
 // Prices only. No model and no opinion here.
 import { find, looks } from './ghosts.js';
+import { more } from './learn.js';
 import { roundTrip, sig } from './lab.js';
 const round = (x, n = 1) => (Number.isFinite(x) ? Math.round(x * 10 ** n) / 10 ** n : null), mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, share = (a, f) => (a.length ? Math.round((100 * a.filter(f).length) / a.length) : null);
 const span = (days) => { const n = Math.round(+days); if (!(n >= 1 && n <= 365)) throw new Error('days is 1 to 365'); return n; };
@@ -8,8 +9,8 @@ const span = (days) => { const n = Math.round(+days); if (!(n >= 1 && n <= 365))
 /** How often a coin closed at least `move_pct` away from where it started, at some point within `days`. A target price may be given instead. Every start day counts, and stretches overlap. */
 export function howOften(m, { coin, move_pct, target_price, days }) {
   const s = find(m, coin), b = m.data[s], n = span(days), now = b.at(-1).c, want = Number.isFinite(+target_price) && +target_price > 0 ? (+target_price / now - 1) * 100 : +move_pct; if (!Number.isFinite(want) || !want) throw new Error('Give a move in %, or a target price');
-  m.looks ??= looks(m.data); const me = m.looks[s].at(-1), hits = [], alike = []; let last = null;
-  for (let i = 0; i < b.length - n; i++) { let hit = false; for (let k = i + 1; k <= i + n && !hit; k++) hit = want > 0 ? b[k].c / b[i].c - 1 >= want / 100 : b[k].c / b[i].c - 1 <= want / 100; hits.push(hit); if (hit) last = b[i].d; const x = m.looks[s][i]; if (me && x && x.every((v, j) => v === me[j])) alike.push(hit); }
+  m.looks ??= more(m.data, looks(m.data)); const me = m.looks[s].at(-1), hits = [], alike = []; let last = null;
+  for (let i = 0; i < b.length - n; i++) { let hit = false; for (let k = i + 1; k <= i + n && !hit; k++) hit = want > 0 ? b[k].c / b[i].c - 1 >= want / 100 : b[k].c / b[i].c - 1 <= want / 100; hits.push(hit); if (hit) last = b[i].d; const x = m.looks[s][i]; if (me && x && [0, 1, 2, 3].every((j) => x[j] === me[j])) alike.push(hit); }
   if (hits.length < 60) throw new Error(`Too little history for ${m.names[s] ?? s}`); const recent = hits.slice(-730);
   return { coin: s, name: m.names[s] ?? s, price_now: sig(now), as_of: b.at(-1).d, ...(+target_price > 0 ? { target_price: +target_price } : {}), needed_move_pct: round(want), within_days: n, happened_pct: round((100 * hits.filter(Boolean).length) / hits.length), start_days: hits.length, since: b[0].d, happened_last_two_years_pct: round((100 * recent.filter(Boolean).length) / recent.length), last_start_day_it_worked: last, ...(alike.length >= 60 ? { from_days_that_looked_like_today_pct: round((100 * alike.filter(Boolean).length) / alike.length), such_days: alike.length } : { such_days: `only ${alike.length}, too few to use` }) };
 }

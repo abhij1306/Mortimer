@@ -1,10 +1,11 @@
 // The graveyard: what really became of past trades that started out looking like yours. Coins that later died are in it.
 // No model and no opinion here, only prices.
 import { MEASURES, SPLIT, newest, roundTrip, sig, testRule, trade } from './lab.js';
+import { FIRST, NAMES, TRAITS, more, readMethod, steps } from './learn.js';
 
 const round = (x, n = 1) => (Number.isFinite(x) ? Math.round(x * 10 ** n) / 10 ** n : null), mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, middle = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
-const FALL = [[5, 'within 5% of its 90-day high'], [20, '5 to 20% under its 90-day high'], [40, '20 to 40% under its 90-day high'], [65, '40 to 65% under its 90-day high'], [101, 'more than 65% under its 90-day high']], SWING = [[1.5, 'very calm, moving under 1.5% a day'], [2.5, 'calm, moving 1.5 to 2.5% a day'], [4, 'moving 2.5 to 4% a day'], [6, 'rough, moving 4 to 6% a day'], [Infinity, 'violent, moving over 6% a day']];
-const kind = (x, a) => a.findIndex(([top]) => x < top);
+const FALL = [5, 20, 40, 65, 101], SWING = [1.5, 2.5, 4, 6, Infinity];
+const kind = (x, a) => a.findIndex((top) => x < top);
 
 /** Four plain facts about every day of every coin, from prices up to that day only. Worked out once per load. */
 export function looks(data) {
@@ -49,23 +50,23 @@ function rank(m, s, n) { const r = (k) => MEASURES.return[1](m.data[k], m.data[k
 
 /** Every past trade that looked the same on its first day, with these exits. The likeness is loosened only when too few days match. */
 function gather(m, s, exits) {
-  m.looks ??= looks(m.data); const me = m.looks[s].at(-1); if (!me) throw new Error(`${m.names[s] ?? s} has less than 200 days of prices. Nothing can be compared with it yet`);
-  const lastDay = m.asOf, alike = (use) => { const out = []; for (const [c, b] of Object.entries(m.data)) { const l = m.looks[c]; for (let i = 200; i < b.length - 1; i++) { const x = l[i]; if (!x || b[i].m === false || use.some((k) => x[k] !== me[k])) continue; const t = trade(b, i, exits, lastDay); if (!t) break; out.push({ s: c, i, ...t }); i = t.out; } } return out; };
-  let use = [0, 1, 2, 3], trades = alike(use); for (const without of [2, 1]) if (trades.length < 40) { use = use.filter((k) => k !== without); trades = alike(use); } if (trades.length < 5) throw new Error('Too few past days looked like this one'); return { me, use, trades };
+  m.looks ??= more(m.data, looks(m.data)); const how = readMethod(m.method ?? FIRST), me = m.looks[s].at(-1); if (!me) throw new Error(`${m.names[s] ?? s} has less than 200 days of prices. Nothing can be compared with it yet`);
+  const lastDay = m.asOf, from = how.years ? new Date(Date.parse(`${lastDay}T00:00:00Z`) - how.years * 365 * 86_400_000).toISOString().slice(0, 10) : null, alike = (use) => { const out = []; for (const [c, b] of Object.entries(m.data)) { const l = m.looks[c]; for (let i = 200; i < b.length - 1; i++) { if (from && b[i].d < from) continue; const x = l[i]; if (!x || b[i].m === false || use.some((k) => x[k] !== me[k])) continue; const t = trade(b, i, exits, lastDay); if (!t) break; out.push({ s: c, i, ...t }); i = t.out; } } return out; };
+  let use, trades = []; for (const names of steps(how)) if (trades.length < how.cases) { use = names.map((k) => NAMES.indexOf(k)); trades = alike(use); } if (trades.length < 5) throw new Error('Too few past days looked like this one'); return { me, use, trades, all: how.traits.map((k) => NAMES.indexOf(k)), years: how.years };
 }
 
 /** Buying `coin` today, getting out `stop` % below, and holding `hold` days at most: what became of every past trade that looked the same on its first day. */
 export function lookalikes(m, { coin, stop = 15, hold = 30, rules = [] }) {
   const s = find(m, coin), exits = { stop_pct: +stop, target_pct: 1e6, hold_days: Math.round(+hold) }; if (!(exits.stop_pct >= 3 && exits.stop_pct <= 50)) throw new Error('The stop is 3 to 50%'); if (!(exits.hold_days >= 2 && exits.hold_days <= 180)) throw new Error('Hold it 2 to 180 days');
-  const { me, use, trades } = gather(m, s, exits), lastDay = m.asOf;
+  const { me, use, trades, all } = gather(m, s, exits), lastDay = m.asOf;
   trades.sort((a, b) => (m.data[a.s][a.i].d < m.data[b.s][b.i].d ? -1 : 1));
-  const facts = [`${me[0] ? 'above' : 'below'} its 200-day average`, FALL[me[1]][1], SWING[me[2]][1], `with Bitcoin ${me[3] ? 'above' : 'below'} its own 200-day average`], r = tell(m.data, m.names, trades, lastDay), btc = m.data.BTC, on = Object.fromEntries(btc.map((x, i) => [x.d, i]));
+  const fact = (k) => TRAITS[NAMES[k]].say[me[k]], r = tell(m.data, m.names, trades, lastDay), btc = m.data.BTC, on = Object.fromEntries(btc.map((x, i) => [x.d, i]));
   const beside = trades.map((t) => { const a = on[m.data[t.s][t.i].d], z = on[m.data[t.s][t.out].d]; return a >= 0 && z >= 0 ? (btc[z].c / btc[a].c - 1 - roundTrip) * 100 : null; }).filter(Number.isFinite);
   const last = m.data[s], out = trades.filter((t) => t.how === 'stop'), day = (k) => last.at(-1 - k), daily = Array.from({ length: Math.min(60, last.length - 1) }, (_, k) => Math.abs(day(k).c / day(k + 1).c - 1) * 100);
   // How many of those sold at the exit would have been worth more than they cost, had they been kept to the end.
   const came = out.filter((t) => { const b = m.data[t.s], k = t.i + exits.hold_days; return k < b.length && b[k].c / b[t.i].c - 1 > roundTrip; }).length, today = { listed: !m.now || m.now.includes(s), stop_day: out.length ? middle(out.map((t) => t.out - t.i)) : null, came_back: came, daily_pct: round(mean(daily)), needs: rules.map((q) => ({ id: q.id, needs: q.conditions.map((c) => need(m, s, c)) })) };
   const verdict = r.average_pct <= 0 ? 'buried' : r.months < 12 || r.middle_pct <= 0 || r.average_pct <= mean(beside) ? 'doubtful' : 'breathing';
-  return { coin: s, name: m.names[s] ?? s, price: sig(m.data[s].at(-1).c), as_of: lastDay, stop: exits.stop_pct, hold: exits.hold_days, looks_like: use.map((k) => facts[k]), left_out: [0, 1, 2, 3].filter((k) => !use.includes(k)).map((k) => facts[k]), ...r, bitcoin_same_days_pct: round(mean(beside)), verdict, ...today };
+  return { coin: s, name: m.names[s] ?? s, price: sig(m.data[s].at(-1).c), as_of: lastDay, stop: exits.stop_pct, hold: exits.hold_days, looks_like: use.map(fact), left_out: all.filter((k) => !use.includes(k)).map(fact), ...r, bitcoin_same_days_pct: round(mean(beside)), verdict, ...today };
 }
 
 /** Talk him into it: the same purchase in every length and with every exit on the page. Trying this many and keeping the best is how people fool themselves, so the count goes with the answer. */

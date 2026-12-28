@@ -7,6 +7,7 @@ import { extname } from 'node:path';
 import { openClaude } from './src/agent/claude.js';
 import { CREW, ROSTER } from './src/agent/crew.js';
 import { left, pocket } from './src/agent/door.js';
+import { describe as methodOf, method, study, undo } from './src/agent/student.js';
 import { TALK, TALK_MOST, answer } from './src/agent/expert.js';
 import { openDesk } from './src/agent/open.js';
 import { next, setAlarm } from './src/alarm.js';
@@ -22,7 +23,7 @@ import { why } from './src/why.js';
 
 const DATA = process.env.DATA || 'data', PORT = +(process.env.PORT || 8080), bad = (m, code = 400) => Object.assign(new Error(m), { http: code }), today = () => new Date().toISOString().slice(0, 10), sha = (s) => createHash('sha256').update(String(s)).digest();
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
-const FILES = new Set(['index.html', 'style.css', 'app.js', 'feed.js', 'views.js', 'charts.js', 'grave.js', 'plain.js', 'rule.js', 'terms.js', 'today.js', 'stage.js', 'show.js', 'deeds.js', 'talk.js', 'eye.js', 'dom.js', 'fonts/shoulders.woff2', 'fonts/martian.woff2', 'fonts/archivo.woff2']);
+const FILES = new Set(['index.html', 'style.css', 'app.js', 'feed.js', 'views.js', 'charts.js', 'grave.js', 'plain.js', 'rule.js', 'terms.js', 'today.js', 'stage.js', 'show.js', 'deeds.js', 'talk.js', 'school.js', 'eye.js', 'dom.js', 'fonts/shoulders.woff2', 'fonts/martian.woff2', 'fonts/archivo.woff2']);
 await mkdir(DATA, { recursive: true });
 /** The owner's code is made once and kept in a file only this machine's user can read. */
 let CODE = process.env.OWNER_CODE || (await readFile(`${DATA}/owner-code`, 'utf8').then((s) => s.trim(), async () => { const c = randomBytes(12).toString('hex'); await writeFile(`${DATA}/owner-code`, c, { mode: 0o600 }); return c; }));
@@ -51,7 +52,7 @@ const bare = ({ note, heard, examined, ...c }) => c;
 async function view(owner) {
   const s = desk.state, st = s.settings, last = market_as_of(), money = await purse.read();
   const crew = [...ROSTER, ...st.custom.map(({ id, name, job, does }) => ({ id, name, job, does, custom: true }))].map((c) => ({ ...c, off: st.crew_off.includes(c.id) || (c.id === 'options' && !st.options), can_switch: !!CREW[c.id] || !!c.custom }));
-  const common = { owner, next_shift: alarm.fault ? null : next(st), alarm_fault: owner ? alarm.fault : null, status: desk.status(), docket: docket(s), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tools: desk.book.tools, coins: s.coins ?? [], tries: desk.book.tries, book: bookNow(), record: s.record ?? null, past: s.past?.value ?? null, option_board: s.option_board?.value ?? null, door: st.visitor_budget ? left(money, st) : null, lines: s.lines ?? null, shows: s.shows ?? {}, pulls: s.pulls ?? { no: 0, nah: 0, maybe: 0 } };
+  const common = { owner, next_shift: alarm.fault ? null : next(st), alarm_fault: owner ? alarm.fault : null, status: desk.status(), docket: docket(s), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tools: desk.book.tools, coins: s.coins ?? [], tries: desk.book.tries, book: bookNow(), record: s.record ?? null, past: s.past?.value ?? null, option_board: s.option_board?.value ?? null, door: st.visitor_budget ? left(money, st) : null, lines: s.lines ?? null, shows: s.shows ?? {}, learned: { exams: s.learned?.exams ?? 0, method: methodOf(method(s)), marks: s.learned?.marks ?? null, entries: (s.learned?.entries ?? []).slice(-8), busy: !!studying }, pulls: s.pulls ?? { no: 0, nah: 0, maybe: 0 } };
   if (owner) return { ...common, items: feed.items.map(thin), ready: !!desk.client, settings: st, calls: s.calls, hearings: s.hearings ?? [], guidance: s.guidance.filter((g) => !g.off), lessons: s.lessons.filter((l) => !l.off), pending: s.pending, spend: { day: money.day, all: money.usd, total: money.total } };
   const clean = scrubber(s), { account, mandate, day_budget, crew_orders, custom, ...limits } = st, { account: f1, mandate: f2, day_budget: f3, ...fields } = FIELDS;
   return { ...common, fields, crew: clean(crew), strategies: clean(common.strategies), tools: clean(common.tools), settings: { ...limits, crew_orders: {}, custom: [] }, calls: clean(s.calls.map(bare)), hearings: clean(s.hearings ?? []), guidance: [], lessons: clean(s.lessons.filter((l) => !l.off && !fromOwner(l, s))), pending: [], items: clean(feed.items.filter((x) => x.public).map(thin)) };
@@ -85,7 +86,7 @@ async function tryRule(given, tries) {
   try { const r = await market.call('test', { rule, tries: mine ?? desk.book.tries + 1 }, 90_000); if (seen.size > 300) seen.delete(seen.keys().next().value); seen.set(key, r); return r; } finally { tests.waiting--; }
 }
 /** The graveyard: past trades that looked like the one given, or every past trade under one of the desk's rules. Prices only, no AI. */
-const pulled = { day: '', by: new Map() }, graves = new Map(), digs = { day: '', n: 0, waiting: 0 }, WHY = 2, graveKey = (ask) => JSON.stringify([ask, market_as_of(), METHOD, WHY, kept().length]);
+let studying = false; const how = () => (market.method = method(desk.state)), pulled = { day: '', by: new Map() }, graves = new Map(), digs = { day: '', n: 0, waiting: 0 }, WHY = 2, graveKey = (ask) => JSON.stringify([ask, market_as_of(), METHOD, WHY, kept().length, how()]);
 /** The rules he still trusts. */
 const kept = () => desk.book.all.filter((t) => t.trial?.stands && !['retired', 'against'].includes(t.grade_now));
 /** Past trades that looked like this one, and what he makes of them. The words are put together by code. */
@@ -131,7 +132,7 @@ const visitors = new Visitors(DATA), chats = new Map(), talks = { on: 0, news: 0
 async function looked(v) { const asks = v.asks.length ? await market.call('since', { asks: v.asks }, 60_000).catch(() => v.asks.map((a) => ({ ...a, days: 0 }))) : []; return { ...v, asks }; }
 /** Facts about himself, for people who ask how good he is. */
 function record() {
-  const s = desk.state, w = s.past?.value, best = kept(); return { what_i_am: 'An AI agent with a crew of AI specialists. I propose crypto trades to my owner, who decides. I never place orders and have no exchange account', answers_given_to_all_trades_brought_to_me_so_far: s.pulls, my_calls: s.calls.filter((c) => c.status !== 'withdrawn').slice(-8).map((c) => ({ buy: c.name, on: c.on, status: c.status, result_pct: c.result_pct ?? null })), rules_tested: desk.book.tries, rules_kept: best.map((t) => ({ rule: t.idea.split(':')[0], average_since_2025_pct: t.trial.since?.avg_net_pct, bitcoin_pct: t.trial.since?.bitcoin_pct })), ...(w ? { method_replayed: { from: w.from, made_pct: w.desk_pct, same_money_in_bitcoin_pct: w.fair?.same_money_in_bitcoin_pct, all_in_bitcoin_pct: w.bitcoin_pct, worst_fall_pct: w.desk_worst_fall_pct } } : {}), arguments_my_agents_had: (s.hearings ?? []).slice(-6).map((h) => ({ about: h.name, on: h.on, ruling: { bury: 'no', no: 'no' }[h.ruling] ?? h.ruling })), honest_summary: 'No proven edge over Bitcoin. What I do well is refusing bad trades and showing why', memory: 'I remember visitors only on their own device key. They can see and erase it' };
+  const s = desk.state, w = s.past?.value, best = kept(); return { what_i_am: 'An AI agent with a crew of AI specialists. I propose crypto trades to my owner, who decides. I never place orders and have no exchange account', answers_given_to_all_trades_brought_to_me_so_far: s.pulls, my_calls: s.calls.filter((c) => c.status !== 'withdrawn').slice(-8).map((c) => ({ buy: c.name, on: c.on, status: c.status, result_pct: c.result_pct ?? null })), rules_tested: desk.book.tries, rules_kept: best.map((t) => ({ rule: t.idea.split(':')[0], average_since_2025_pct: t.trial.since?.avg_net_pct, bitcoin_pct: t.trial.since?.bitcoin_pct })), ...(w ? { method_replayed: { from: w.from, made_pct: w.desk_pct, same_money_in_bitcoin_pct: w.fair?.same_money_in_bitcoin_pct, all_in_bitcoin_pct: w.bitcoin_pct, worst_fall_pct: w.desk_worst_fall_pct } } : {}), arguments_my_agents_had: (s.hearings ?? []).slice(-6).map((h) => ({ about: h.name, on: h.on, ruling: { bury: 'no', no: 'no' }[h.ruling] ?? h.ruling })), how_good_my_odds_were_on_old_questions: s.learned?.marks ? { score_meaning: '0 is no better than giving every coin the same odds, 100 is knowing the future', years_2023_and_2024: s.learned.marks.exam, since_2025: s.learned.marks.since } : null, what_i_learned_from_my_old_answers: (s.learned?.entries ?? []).slice(-3).map((e) => ({ on: e.on, title: e.title, wrong: e.wrong, change: e.change, result: e.result, kept: e.kept && !e.undone })), honest_summary: 'No proven edge over Bitcoin. What I do well is refusing bad trades and showing why', memory: 'I remember visitors only on their own device key. They can see and erase it' };
 }
 const OPEN = {
   /** Anything a visitor says, understood and looked up by Mortimer himself, out of the visitors' money. Without that money the page falls back on plain reading by code. */
@@ -160,7 +161,7 @@ const OPEN = {
   },
   /** Every version of the same trade, worked out once a day for a coin. */
   async versions({ coin }) {
-    const c = String(coin ?? '').trim().toUpperCase().slice(0, 24), key = `V ${c} ${market_as_of()}`; if (graves.has(key)) return graves.get(key);
+    const c = String(coin ?? '').trim().toUpperCase().slice(0, 24), key = `V ${JSON.stringify(how())} ${c} ${market_as_of()}`; if (graves.has(key)) return graves.get(key);
     return heavy(5, async () => { const r = await market.call('versions', { coin: c }, 60_000); graves.set(key, r); return r; });
   },
   /** His crew argues over a visitor's trade, live. The only thing here that costs AI money, so it has its own small daily pot and a limit for each person. */
@@ -177,7 +178,7 @@ const OPEN = {
   },
   /** What he would do instead. Everything in it was tested on past prices; it is worked out once a day for each question. */
   async offer(a) {
-    const coin = String(a.coin ?? '').trim().toUpperCase().slice(0, 24), hold = Math.round(+a.hold), stop = Math.round(+a.stop), key = `O ${coin} ${hold} ${stop} ${market_as_of()} ${kept().map((t) => t.id)} ${desk.state.calls.filter((c) => c.status === 'waiting').map((c) => c.id)}`; if (graves.has(key)) return graves.get(key);
+    const coin = String(a.coin ?? '').trim().toUpperCase().slice(0, 24), hold = Math.round(+a.hold), stop = Math.round(+a.stop), key = `O ${JSON.stringify(how())} ${coin} ${hold} ${stop} ${market_as_of()} ${kept().map((t) => t.id)} ${desk.state.calls.filter((c) => c.status === 'waiting').map((c) => c.id)}`; if (graves.has(key)) return graves.get(key);
     return heavy(5, async () => {
       const mine = kept(), rules = mine.map(({ id, rule }) => ({ id, conditions: rule.conditions.filter((c) => !/^M\d+$/.test(c.measure)) })), r = await market.call('ghosts', { coin, hold, stop, rules }, 60_000), spec = { structure: 'bull_call_spread', days: 30, near_delta: 0.4, far_delta: 0.15 }, bet = await Promise.all([market.call('structure', spec, 60_000), market.call('testOptions', { spec }, 60_000)]).then(([p, test]) => ({ ...p, test }), () => null), b = await market.call('better', { coin: r.coin, hold, stop }, 60_000).catch(() => null);
       const out = offers({ r, b, bet, names: Object.fromEntries(desk.state.coins ?? []), kept: mine.map((t) => ({ id: t.id, idea: t.idea, rule: t.rule, grade: t.grade_now, overall: t.grade, since: t.trial.since, before: t.trial.before, matches: t.matches_now, call: desk.state.calls.find((c) => c.status === 'waiting' && c.ref === t.id)?.coin, call_id: desk.state.calls.find((c) => c.status === 'waiting' && c.ref === t.id)?.id, needs: r.needs.find((x) => x.id === t.id).needs })) }); graves.set(key, out); return out;
@@ -190,6 +191,12 @@ const OPEN = {
 };
 const mind = async () => { desk.client ??= await openClaude(); if (!desk.client) throw bad('This desk has no Claude connector yet'); };
 const OWNER = {
+  /** An evening of study: he marks his old answers, tries one change on years he hasn't seen, and code decides if it stays. Only when the owner asks. */
+  async learn() {
+    if (studying) throw bad('He is already at it'); if (!desk.client) throw bad('There is no Claude connector on this machine yet'); studying = true; desk.feed.tell({ refresh: true });
+    try { const e = await study({ client: desk.client, purse: desk.purse, perDay: desk.st.day_budget, model: 'claude-sonnet-5-6', effort: 'medium', call: (op, a) => market.call(op, a, 120_000), state: desk.state, on: new Date().toISOString().slice(0, 10) }); how(); await desk.keep(); desk.recall?.save([{ id: `learned-${e.id}`, kind: 'learned', on: e.on, text: `${e.title}. ${e.wrong} ${e.change} ${e.result} ${e.lesson}` }]).catch((x) => console.error('Long memory:', x.message)); return e; } catch (e) { await desk.keep(); throw e.http ? e : bad(e.message); } finally { studying = false; desk.feed.tell({ refresh: true }); }
+  },
+  async unlearn() { try { const e = undo(desk.state); desk.state.learned.marks = await market.call('marks', { method: how() }, 120_000).catch(() => null); await desk.keep(); desk.feed.tell({ refresh: true }); return { undone: e.id }; } catch (e) { throw bad(e.message); } },
   async say({ text }) { await mind(); return { id: desk.say(text) }; },
   async shift({ scheduled }) { if (scheduled) { const [h, m] = desk.st.shift_at.split(':').map(Number), now = new Date(Date.now() + 5.5 * 3_600_000), mins = now.getUTCHours() * 60 + now.getUTCMinutes(); if (!desk.st.shift_on || desk.state.last_shift === today() || mins < h * 60 + m) return { skipped: true }; } await mind(); desk.state.last_shift = today(); return { id: desk.say('Daily shift', { shift: true }) }; },
   async hear({ coin, hold, stop }) { await mind(); try { return { id: await desk.hear({ coin: String(coin).toUpperCase(), hold: +hold, stop: +stop }) }; } catch (e) { throw bad(e.message); } },
