@@ -1,6 +1,6 @@
 // A free stand-in for Claude as the agents' mind: Google's Gemini models through a Sprites connector. Used only when there is no Anthropic connector.
 // Each free Gemini model has its own small daily limit, so when one is used up the next takes over. It is always a real model or no meeting.
-import { discover, post } from './connectors.js'; import { findNews } from './news.js';
+import { discover, post } from './connectors.js'; import { findNews, newsFrom } from './news.js';
 export const MODELS = (process.env.GEMINI_MODELS || 'gemini-helium,gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash').split(',');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Turns "limit reached" into: wait this long, or done for the day. */
@@ -24,4 +24,4 @@ export function gemini({ base, news = null, models = MODELS, call = post, pause 
   }
   return { ask, search: news && ((prompt, queries) => findNews(news, ask, prompt, queries, call)), used };
 }
-export async function openGemini() { const c = await discover(); return c.gemini ? gemini({ base: c.gemini, news: c.exa ?? null }) : null; }
+export async function openGemini() { const c = await discover(); return c.gemini ? gemini({ base: c.gemini, news: newsFrom(c) }) : null; }

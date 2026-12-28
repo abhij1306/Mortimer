@@ -7,7 +7,7 @@ test('a used-up free model hands over to the next, and none left means no answer
   await assert.rejects(gemini({ base: 'x', models: ['a'], call, pause: async () => {} }).ask([{ role: 'user', content: 'hi' }]), /used up/); assert.deepEqual(limitOf('PerMinute "retryDelay": "12s"'), { daily: false, ms: 13_000 });
 });
 test('news search hands the model only what was found, and lists those pages as the sources', async () => {
-  let prompt; const call = async (u, b) => (u.endsWith('/search') ? { results: [{ title: 'T', url: 'https://n.example/1', highlights: ['c'] }] } : (prompt = b.contents[0].parts[0].text, says('{"report":"r"}'))), r = await gemini({ base: 'x', news: 'y', models: ['a'], call }).search('find', ['one', 'two']);
+  let prompt; const call = async (u, b) => (u.endsWith('/search') ? { results: [{ title: 'T', url: 'https://n.example/1', highlights: ['c'] }] } : (prompt = b.contents[0].parts[0].text, says('{"report":"r"}'))), r = await gemini({ base: 'x', news: { name: 'exa', base: 'y' }, models: ['a'], call }).search('find', ['one', 'two']);
   assert.deepEqual(r.sources, [{ url: 'https://n.example/1' }]); assert.ok(prompt.includes('n.example/1'));
 });
 test('the desk saves what the owner does, uses its own copy of a plan, and refuses other sites', async () => {
@@ -27,4 +27,5 @@ test('every AI call is priced, and the day limit survives a restart', async () =
   assert.equal(priceOf({ input_tokens: 1e6, cache_creation_input_tokens: 1e6, cache_read_input_tokens: 1e6, output_tokens: 1e6 }, 'claude-opus-5-6'), 29.2);
   assert.equal(await ask('a'), '{"ok":1}'); await ask('b'); const s = await purse(f).read(); assert.deepEqual([s.calls, Math.round(s.usd * 100)], [2, 120]); await assert.rejects(ask('c'), /AI limit of \$1/);
   await assert.rejects(claude({ client: answer('', 'refusal'), money: purse(`${f}2`) }).ask([]), /declined/);
+  const capped = { beta: { messages: { stream: () => ({ finalMessage: async () => { throw new Error('400 You have reached your monthly spend limit'); } }) } } }; await assert.rejects(claude({ client: capped, money: purse(`${f}3`) }).ask([]), /spending cap/);
 });

@@ -51,8 +51,8 @@ Run `npm ci` once, then `npm start` serves the desk on port 8080. Keep the Sprit
 
 It uses these Sprites connectors, so no key is ever on the Sprite:
 
-- **Anthropic** is the agents' mind (Claude Opus 5.6). Every call is priced, and the desk stops at `DAY_LIMIT_USD` (10 by default) a day and 45 calls a meeting. Without it, a **Gemini** connector can stand in.
-- **Exa** is the news search. Without it the news report says it can't search, and no share can be proposed.
+- **Claude** (linked billing) or **Anthropic** (a key) is the agents' mind (Claude Opus 5.6). Every call is priced, and the desk stops at `DAY_LIMIT_USD` (5 by default) a day and 45 calls a meeting. Without it, a **Gemini** connector can stand in.
+- **Exa** or **Tavily** is the news search. Without it the news report says it can't search, and no share can be proposed.
 - **Pinecone** is the long memory.
 
 A Sprite automation can run `node scripts/morning.js` before the market opens. It wakes the Sprite, holds the meeting and lets it sleep again.
