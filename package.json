@@ -9,7 +9,7 @@
     "test": "RETRY_MS=1 node --test test/*.test.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "license": "MIT",
   "dependencies": {
