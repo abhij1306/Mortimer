@@ -3,7 +3,7 @@ import { claude, priceOf, purse } from '../src/claude-api.js'; import { gemini, 
 const fail = (status, m) => Object.assign(new Error(m), { status }), says = (t) => ({ candidates: [{ content: { parts: [{ text: 'secret thoughts', thought: true }, { text: t }] } }] });
 test('a used-up free model hands over to the next, and none left means no answer', async () => {
   const asked = [], call = async (u) => { const m = /models\/([^:]+)/.exec(u)[1]; asked.push(m); if (m === 'a') throw fail(429, 'Quota exceeded: GenerateRequestsPerDayPerProjectPerModel'); return says('{"ok":1}'); }, g = gemini({ base: 'x', models: ['a', 'b'], call, pause: async () => {} });
-  assert.equal(await g.ask([{ role: 'user', content: 'hi' }]), '{"ok":1}'); await g.ask([{ role: 'user', content: 'hi' }]); assert.deepEqual(asked, ['a', 'b', 'b']); assert.deepEqual(g.used, { b: 2 });
+  assert.equal(await g.ask([{ role: 'user', content: 'hi' }]), '{"ok":1}'); await g.ask([{ role: 'user', content: 'hi' }]); assert.deepEqual(asked, ['a', 'b', 'b']); assert.deepEqual(g.used, { b: 2, failed: 1 });
   await assert.rejects(gemini({ base: 'x', models: ['a'], call, pause: async () => {} }).ask([{ role: 'user', content: 'hi' }]), /used up/); assert.deepEqual(limitOf('PerMinute "retryDelay": "12s"'), { daily: false, ms: 13_000 });
 });
 test('news search hands the model only what was found, and lists those pages as the sources', async () => {
