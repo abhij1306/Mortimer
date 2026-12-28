@@ -49,6 +49,6 @@ export function lookalikes(m, { coin, stop = 15, hold = 30 }) {
 }
 
 /** Every past trade under one of the desk's own rules, for the card of a call. */
-export function ofRule(m, { rule }) {
-  const r = testRule(m.data, rule, 1, true); const trades = r.all.filter((t) => t.i >= 0); if (!trades.length) throw new Error('No past trades'); return { stop: r.rule.stop_pct, hold: r.rule.hold_days, target: r.rule.target_pct, as_of: m.asOf, ...tell(m.data, m.names, trades, m.asOf) };
+export function ofRule(m, { rule, built }) {
+  const r = testRule(m.data, rule, 1, { all: true, built }); const trades = r.all.filter((t) => t.i >= 0); if (!trades.length) throw new Error('No past trades'); return { stop: r.rule.stop_pct, hold: r.rule.hold_days, target: r.rule.target_pct, as_of: m.asOf, ...tell(m.data, m.names, trades, m.asOf) };
 }

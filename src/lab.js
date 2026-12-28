@@ -39,15 +39,17 @@ export const MEASURES = {
   return_rank: ['rank of its n-day change among the most traded coins that day, 0 worst to 100 best', null],
 };
 const OPS = { '>': (a, b) => a > b, '<': (a, b) => a < b };
-export function readRule(rule) {
+/** `own` allows tools the crew built itself, named M1, M2 and so on. */
+export function readRule(rule, own = false) {
   const c = rule?.conditions; if (!Array.isArray(c) || !c.length || c.length > 5) throw new Error('A rule needs 1 to 5 conditions');
-  const conditions = c.map((x) => { const n = Math.round(+x.n); if (!MEASURES[x.measure]) throw new Error(`I can't measure "${x.measure}". I can measure: ${Object.keys(MEASURES).join(', ')}`); if (!OPS[x.op]) throw new Error('op is ">" or "<"'); if (!(n >= 1 && n <= 1460)) throw new Error('n is 1 to 1460 days'); if (!Number.isFinite(+x.value)) throw new Error('value must be a number'); return { measure: x.measure, n, op: x.op, value: +x.value, ...(x.of === 'BTC' ? { of: 'BTC' } : {}) }; });
+  const conditions = c.map((x) => { const n = Math.round(+x.n); if (!Object.hasOwn(MEASURES, x.measure) && !(own && /^M\d+$/.test(x.measure))) throw new Error(`I can't measure "${x.measure}". I can measure: ${Object.keys(MEASURES).join(', ')}`); if (!OPS[x.op]) throw new Error('op is ">" or "<"'); if (!(n >= 1 && n <= 1460)) throw new Error('n is 1 to 1460 days'); if (!Number.isFinite(+x.value)) throw new Error('value must be a number'); return { measure: x.measure, n, op: x.op, value: +x.value, ...(x.of === 'BTC' ? { of: 'BTC' } : {}) }; });
   const stop_pct = +rule.stop_pct, target_pct = +rule.target_pct, hold_days = Math.round(+rule.hold_days);
   if (!(stop_pct >= 3 && stop_pct <= 50)) throw new Error('stop_pct is 3 to 50'); if (!(target_pct >= stop_pct && target_pct <= 500)) throw new Error('target_pct is at least stop_pct, and at most 500'); if (!(hold_days >= 2 && hold_days <= 250)) throw new Error('hold_days is 2 to 250');
   return { conditions, stop_pct, target_pct, hold_days };
 }
 /** Values for each day, for every coin. Ranks compare coins on the same date. */
-function series(data, { measure, n, of }) {
+function series(data, { measure, n, of }, built) {
+  if (/^M\d+$/.test(measure)) { const v = built[measure]; if (!v) throw new Error(`There is no tool ${measure}`); if (of !== 'BTC') return v; const on = {}; data.BTC.forEach((x, i) => { on[x.d] = v.BTC[i]; }); return Object.fromEntries(Object.entries(data).map(([s, b]) => [s, b.map((x) => on[x.d] ?? NaN)])); }
   const out = {}, base = MEASURES[measure === 'return_rank' ? 'return' : measure][1];
   if (of === 'BTC') { const on = {}; data.BTC?.forEach((x, i) => { on[x.d] = base(data.BTC, i, n); }); for (const [s, b] of Object.entries(data)) out[s] = b.map((x) => on[x.d] ?? NaN); return out; }
   for (const [s, b] of Object.entries(data)) out[s] = b.map((_, i) => base(b, i, n));
@@ -76,20 +78,23 @@ export function exit(x, stop, goal) {
 }
 const tail = (t) => { const x = 1 / (1 + 0.2316419 * Math.abs(t)), p = 0.3989423 * Math.exp((-t * t) / 2) * x * (0.3193815 + x * (-0.3565638 + x * (1.781478 + x * (-1.821256 + x * 1.330274)))); return t > 0 ? p : 1 - p; };
 
+/** Some sources publish a day or three late. For what is true today, the newest figure within that time is used; past trades never are. */
+export const LATE = 3, newest = (v, i, late = LATE) => { for (let k = i; k >= Math.max(0, i - late); k--) if (Number.isFinite(v[k])) return v[k]; return NaN; };
+
 /**
  * Tests a rule on every coin given. Each trade is compared with buying any of the most traded coins on the same day with the same exits,
  * so a rising market can't pass for skill. `tries` is how many rules were tested before this one tonight; the bar rises with it.
  */
-export function testRule(data, given, tries = 1, all = false) {
-  const rule = readRule(given), vals = rule.conditions.map((c) => series(data, c)), trades = [], base = {}, now = [];
-  const lastDay = Object.values(data).reduce((a, b) => (b.at(-1).d > a ? b.at(-1).d : a), ''), hit = (s, i) => data[s][i].m !== false && rule.conditions.every((c, k) => { const v = vals[k][s][i]; return Number.isFinite(v) && OPS[c.op](v, c.value); });
+export function testRule(data, given, tries = 1, { all = false, built = {} } = {}) {
+  const rule = readRule(given, true), vals = rule.conditions.map((c) => series(data, c, built)), trades = [], base = {}, now = [];
+  const lastDay = Object.values(data).reduce((a, b) => (b.at(-1).d > a ? b.at(-1).d : a), ''), hit = (s, i, late = 0) => data[s][i].m !== false && rule.conditions.every((c, k) => { const v = newest(vals[k][s], i, late); return Number.isFinite(v) && OPS[c.op](v, c.value); });
   const warm = Math.max(...rule.conditions.map((c) => c.n)), fits = Object.keys(data).filter((s) => vals.every((v) => v[s].some(Number.isFinite))), few = fits.length < 10, own = {};
   // A rule that only some coins can meet (futures or blockchain data) is compared with buying those coins, not the whole market.
   for (const s of fits) {
     const b = data[s], can = (i) => vals.every((v) => Number.isFinite(v[s][i]));
     for (let i = warm; i < b.length - 1; i++) { if (b[i].m === false || !can(i)) continue; const t = trade(b, i, rule, lastDay); if (t) (own[`${s}${b[i].d.slice(0, 4)}`] ??= []).push(t.net); if (t) for (const k of [b[i].d, b[i].d.slice(0, 7)]) (base[k] ??= []).push(t.net); }
     for (let i = warm; i < b.length - 1; i++) if (hit(s, i)) { const t = trade(b, i, rule, lastDay); if (!t) break; trades.push({ s, i, d: b[i].d, ...t }); i = t.out; }
-    if (b.at(-1).d === lastDay && hit(s, b.length - 1)) now.push(s);
+    if (b.at(-1).d === lastDay && hit(s, b.length - 1, LATE)) now.push(s);
   }
   // Ordinary buying means any of the coins bought the same day. Comparing with the whole month would credit a rule that buys after falls for the market's own bounce.
   // With few coins, it means the same coin bought on any day of the same year.

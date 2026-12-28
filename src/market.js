@@ -5,13 +5,14 @@ import { refresh, toBars, today as listToday } from './coins.js';
 import { candle, dayOf, list as archive, numOf, pool, positioning, put, rows } from './data/binance.js';
 import { refreshChain } from './data/chain.js';
 import { refreshVol } from './data/vol.js';
+import { forge, lay } from './forge.js';
 import { lookalikes, ofRule } from './ghosts.js';
-import { MEASURES, chart, readRule, sig, testRule, together, trade } from './lab.js';
+import { MEASURES, chart, newest, readRule, sig, testRule, together, trade } from './lab.js';
 import { STRUCTURES, pastOdds, price, termAt, testStructure } from './options.js';
 
 const round = (x, n = 2) => (Number.isFinite(x) ? Math.round(x * 10 ** n) / 10 ** n : null), last = (a) => a?.at(-1);
 const FIELDS = { candles: ['o', 'h', 'l', 't'], funding: ['f'], positions: ['oi', 'ls', 'big', 'tk'], chain: ['mv', 'ad', 'nf', 'ex'] };
-export const measureKey = (rule) => { const { conditions, ...rest } = readRule(rule); return JSON.stringify([conditions.map((c) => [c.measure, c.n, c.op, c.value, c.of ?? '']).sort(), rest]); };
+export const measureKey = (rule) => { const { conditions, ...rest } = readRule(rule, true); return JSON.stringify([conditions.map((c) => [c.measure, c.n, c.op, c.value, c.of ?? '']).sort(), rest]); };
 
 /** Puts the other sources onto the price bars, day by day. A candle is only used if it agrees with the coin's price, so two coins sharing a ticker can't mix. */
 export function attach(data, extra) {
@@ -50,7 +51,7 @@ export class Market {
       await attempt('chain', async () => { await refreshChain(extra.chain, Object.keys(this.data)); await this.write('chain', extra.chain); });
       await attempt('options', async () => { await refreshVol(this.vol); await this.write('vol', this.vol); });
     }
-    attach(this.data, extra); this.looks = null; this.faults = faults; return this.status();
+    attach(this.data, extra); this.looks = null; this.table = null; this.built = {}; this.faults = faults; return this.status();
   }
   async newest(lib, coins, upto, main, path, read) {
     const jobs = []; for (const s of coins) { const k = lib.coins[s]; if (!k) continue; const end = k.from + k[main].length - 1; for (let d = Math.max(end + 1, upto - 45); d <= upto; d++) jobs.push([s, d]); }
@@ -65,7 +66,7 @@ export class Market {
   status() { const v = Object.keys(this.vol.days).sort(); return { as_of: this.asOf, coins_today: this.now.length, coins: this.now.map((s) => [s, this.names[s] ?? s]), coins_ever: Object.keys(this.data).length, newest: { prices: this.asOf, candles: this.newestOf('h'), funding: this.newestOf('f'), futures_positions: this.newestOf('oi'), blockchain: this.newestOf('mv'), option_volatility: last(v) }, faults: this.faults ?? {} }; }
 
   known(s) { const x = String(s ?? '').toUpperCase(); if (!this.now.includes(x)) throw new Error(`${x || 'That'} is not one of the ${this.now.length} coins the desk follows today`); return x; }
-  value(sym, measure, n) { const m = MEASURES[measure]?.[1], b = this.data[sym]; if (!m) throw new Error(`I can't measure "${measure}" on its own`); return round(m(b, b.length - 1, n)); }
+  value(sym, measure, n) { const m = MEASURES[measure]?.[1], b = this.data[sym]; if (!m) throw new Error(`I can't measure "${measure}" on its own`); const v = []; for (let k = b.length - 4; k < b.length; k++) v.push(k < 0 ? NaN : m(b, k, n)); return round(newest(v, 3)); }
 
   // ---- what the agents can ask ----
   regime() {
@@ -80,7 +81,15 @@ export class Market {
   futures({ coins }) { return Object.fromEntries((coins ?? []).slice(0, 6).map((s) => { const x = this.known(s), b = this.data[x], at = (f) => { for (let i = b.length - 1; i > b.length - 60; i--) if (b[i]?.[f] != null) return i; return -1; }, on = (k, i, n) => (i < 0 ? null : round(MEASURES[k][1](b, i, n), 4)), f = at('f'), o = at('oi'); return [x, { funding: f < 0 ? 'no futures data' : { newest_day: b[f].d, average_pct_a_day_7: on('funding', f, 7), average_pct_a_day_30: on('funding', f, 30), average_pct_a_day_365: on('funding', f, 365) }, positions: o < 0 ? 'only the ten largest coins have this' : { newest_day: b[o].d, open_interest_musd: Math.round(b[o].oi / 1e6), change_7_days_pct: on('open_interest', o, 7), change_30_days_pct: on('open_interest', o, 30), accounts_long_per_short: b[o].ls, crowd_longs_place_365: on('crowd_longs', o, 365), biggest_traders_long_per_short: b[o].big, whale_longs_place_365: on('whale_longs', o, 365), price_change_7_days_pct: on('return', o, 7) } }]; })); }
   chain({ coins }) { return Object.fromEntries((coins ?? []).slice(0, 6).map((s) => { const x = this.known(s), v = (k, n) => this.value(x, k, n); return [x, v('holder_profit', 1) === null ? 'no blockchain data for this coin' : { holder_profit: v('holder_profit', 1), holder_profit_place_4_years: v('holder_profit_place', 1460), holder_profit_place_1_year: v('holder_profit_place', 365), address_growth_30: v('address_growth', 30), address_growth_90: v('address_growth', 90), coins_on_exchanges_change_7: v('exchange_coins', 7), coins_on_exchanges_change_30: v('exchange_coins', 30) }]; })); }
 
-  test({ rule, tries = 1 }) { const r = testRule(this.data, rule, tries); return { ...r, matches_now: r.matches_now.filter((s) => this.now.includes(s)) }; }
+  /** Runs the crew's own tools a rule needs. The same code on the same day is run once. */
+  async tools(code = {}) { const out = {}; for (const [id, src] of Object.entries(code)) { this.table ??= await lay(this.data); out[id] = await (this.built[src] ??= forge(this.table, src).catch((e) => { delete this.built[src]; throw e; })); } return out; }
+  /** A new tool's first run: what it says today, and how its values spread, so its author can pick a sensible threshold. */
+  async build({ code }) {
+    const { X: v } = await this.tools({ X: code }), past = [], now = []; for (const [s, b] of Object.entries(this.data)) for (let i = 0; i < b.length; i++) if (b[i].m !== false && Number.isFinite(v[s][i])) past.push(v[s][i]);
+    if (past.length < 2000) throw new Error(`It gave a value on only ${past.length} days of traded coins. That is too few to test`); past.sort((a, b) => a - b); const at = (p) => sig(past[Math.floor((past.length - 1) * p)], 4); if (past[0] === past.at(-1)) throw new Error('It gives the same value every day');
+    for (const s of this.now) { const x = newest(v[s], v[s].length - 1); if (Number.isFinite(x)) now.push([s, sig(x, 4)]); } now.sort((a, b) => b[1] - a[1]); return { days_measured: past.length, coins_measured: Object.values(v).filter((a) => a.some(Number.isFinite)).length, spread_of_past_values: { lowest_tenth: at(0.1), lowest_quarter: at(0.25), middle: at(0.5), highest_quarter: at(0.75), highest_tenth: at(0.9) }, highest_today: now.slice(0, 8), lowest_today: now.slice(-8).reverse() };
+  }
+  async test({ rule, tries = 1, code }) { const r = testRule(this.data, rule, tries, { built: await this.tools(code) }); return { ...r, matches_now: r.matches_now.filter((s) => this.now.includes(s)) }; }
   /** What happened after given dates: a check on "this kind of news usually lifts the price". */
   after({ events }) {
     const btc = this.data.BTC, rowsOut = (events ?? []).slice(0, 25).map(({ coin, date }) => { const s = String(coin ?? '').toUpperCase(), b = this.data[s], i = b?.findIndex((x) => x.d >= date) ?? -1; if (i < 1) return { coin: s, date, missing: true }; const go = (q, k, n) => (q[k + n] ? (q[k + n].c / q[k - 1].c - 1) * 100 : null), j = btc.findIndex((x) => x.d === b[i].d), of = (n) => { const x = go(b, i, n), y = go(btc, j, n); return x === null || y === null ? null : { coin_pct: round(x, 1), against_bitcoin_pct: round(x - y, 1) }; }; return { coin: s, date: b[i].d, after_1_day: of(1), after_7_days: of(7), after_30_days: of(30) }; });
@@ -89,7 +98,7 @@ export class Market {
   }
 
   /** What became of past trades that looked the same on their first day. */
-  ghosts(a) { return a.rule ? ofRule(this, a) : lookalikes(this, a); }
+  async ghosts({ code, ...a }) { return a.rule ? ofRule(this, { ...a, built: await this.tools(code) }) : lookalikes(this, a); }
 
   // ---- options ----
   surface() { const days = Object.keys(this.vol.days).filter((d) => !this.vol.days[d].index).sort(), d = last(days); if (!d) throw new Error('There is no option volatility on this machine'); if (numOf(this.asOf) - numOf(d) > 4) throw new Error(`The newest option volatility is from ${d}, too old to use`); return [d, this.vol.days[d]]; }

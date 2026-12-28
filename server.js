@@ -2,7 +2,7 @@
 // Visitors can watch the shared shifts and dig up past trades and test a rule on past prices. They can never cause an AI or search request.
 import { spawn } from 'node:child_process';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname } from 'node:path';
 import { openClaude } from './src/agent/claude.js';
@@ -33,10 +33,10 @@ const bare = ({ note, heard, examined, ...c }) => c;
 async function view(owner) {
   const s = desk.state, st = s.settings, last = market_as_of(), money = await purse.read();
   const crew = [...ROSTER, ...st.custom.map(({ id, name, job, does }) => ({ id, name, job, does, custom: true }))].map((c) => ({ ...c, off: st.crew_off.includes(c.id) || (c.id === 'options' && !st.options), can_switch: !!CREW[c.id] || !!c.custom }));
-  const common = { owner, status: desk.status(), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, coins: s.coins ?? [], tries: desk.book.tries(today()), book: bookNow(), record: s.record ?? null };
+  const common = { owner, status: desk.status(), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tools: desk.book.tools, coins: s.coins ?? [], tries: desk.book.tries(today()), book: bookNow(), record: s.record ?? null };
   if (owner) return { ...common, ready: !!desk.client, settings: st, calls: s.calls, guidance: s.guidance.filter((g) => !g.off), lessons: s.lessons.filter((l) => !l.off), pending: s.pending, spend: { day: money.day, all: money.usd, total: money.total }, items: feed.items };
   const clean = scrubber(s), { account, mandate, crew_orders, custom, ...limits } = st;
-  return { ...common, crew: clean(crew), strategies: clean(common.strategies), settings: { ...limits, crew_orders: {}, custom: [] }, calls: clean(s.calls.map(bare)), guidance: [], lessons: clean(s.lessons.filter((l) => !l.off && !fromOwner(l, s))), pending: [], items: clean(feed.items.filter((x) => x.public)) };
+  return { ...common, crew: clean(crew), strategies: clean(common.strategies), tools: clean(common.tools), settings: { ...limits, crew_orders: {}, custom: [] }, calls: clean(s.calls.map(bare)), guidance: [], lessons: clean(s.lessons.filter((l) => !l.off && !fromOwner(l, s))), pending: [], items: clean(feed.items.filter((x) => x.public)) };
 }
 const market_as_of = () => desk.market_status?.as_of ?? desk.book.asOf ?? null;
 /** The state of the whole book is worked out by the market process, which may take seconds to wake. The page gets the last answer at once and hears when a new one is in. */
@@ -67,13 +67,20 @@ async function tryRule(given) {
 /** The graveyard: past trades that looked like the one given, or every past trade under one of the desk's rules. Prices only, no AI. */
 const graves = new Map(), digs = { day: '', n: 0, waiting: 0 };
 async function dig({ coin, stop, hold, ref }) {
-  const rule = ref ? desk.book.get(String(ref))?.rule : null; if (ref && !rule) throw bad('That rule is not in the book'); const ask = rule ? { rule } : { coin: String(coin ?? '').toUpperCase().slice(0, 12), stop: Math.round(+stop), hold: Math.round(+hold) }, key = JSON.stringify([ask, market_as_of()]); if (graves.has(key)) return graves.get(key);
+  const rule = ref ? desk.book.get(String(ref))?.rule : null; if (ref && !rule) throw bad('That rule is not in the book'); const ask = rule ? { rule, code: desk.book.code(rule) } : { coin: String(coin ?? '').toUpperCase().slice(0, 12), stop: Math.round(+stop), hold: Math.round(+hold) }, key = JSON.stringify([ask, market_as_of()]); if (graves.has(key)) { const r = graves.get(key); if (r.error) throw bad(r.error); return r; }
   if (digs.day !== today()) Object.assign(digs, { day: today(), n: 0 }); if (digs.n >= 600) throw bad('Enough digging for one day. Come back tomorrow', 429); if (digs.waiting >= 12) throw bad('Too many people are digging. Try again in a moment', 503); digs.n++; digs.waiting++;
-  try { const r = await market.call('ghosts', ask, 60_000).catch((e) => { throw bad(e.message); }); if (graves.size > 200) graves.delete(graves.keys().next().value); graves.set(key, r); return r; } finally { digs.waiting--; }
+  try { const r = await market.call('ghosts', ask, 60_000).catch((e) => { throw bad(e.message); }); if (graves.size > 260) graves.delete(graves.keys().next().value); graves.set(key, r); return r; } finally { digs.waiting--; }
+}
+/** The page's first question for each coin is answered ahead of time and kept on disk, so a visitor who wakes this machine doesn't wait for years of prices to load. */
+const READY = `${DATA}/graves.json`; for (const [k, r] of JSON.parse(await readFile(READY, 'utf8').catch(() => '[]'))) graves.set(k, r);
+let digging = null;
+function digAhead() {
+  const missing = (desk.state.coins ?? []).map(([coin]) => ({ coin, stop: 15, hold: 30 })).filter((a) => !graves.has(JSON.stringify([a, market_as_of()]))); if (!missing.length || digging) return;
+  digging = (async () => { for (const a of missing) { while (desk.busy) await new Promise((r) => setTimeout(r, 5000)); graves.set(JSON.stringify([a, market_as_of()]), await market.call('ghosts', a, 60_000).catch((e) => ({ error: e.message }))); } const fresh = [...graves].filter(([k]) => k.includes(`"${market_as_of()}"`) && k.includes('"stop":15,"hold":30')); await writeFile(`${READY}.new`, JSON.stringify(fresh)); await rename(`${READY}.new`, READY); })().catch((e) => console.error('Digging ahead:', e.message)).finally(() => { digging = null; });
 }
 const charts = new Map();
 const OPEN = {
-  view: (_, owner) => view(owner),
+  view: (_, owner) => { if (!market.p && desk.state.coins) market.call('status', {}, 60_000).catch(() => {}); digAhead(); return view(owner); },
   test: ({ rule }) => tryRule(rule), dig,
   async candles({ coin }) { const c = String(coin ?? '').toUpperCase(); if (!/^[A-Z0-9_.]{1,12}$/.test(c)) throw bad('Which coin?'); const key = `${c} ${market_as_of()}`; if (!charts.has(key)) { if (charts.size > 60) charts.clear(); charts.set(key, await market.call('candles', { coin: c, days: 180 }, 90_000).catch((e) => { throw bad(e.message); })); } return charts.get(key); },
 };
