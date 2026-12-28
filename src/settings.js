@@ -26,6 +26,7 @@ export const FIELDS = {
   only_coins: coins('Only these coins', 'Leave empty for the 40 most traded.'),
   never_coins: coins('Never these coins', ''),
   shift_on: flag('Daily shift', 'The machine sleeps, wakes itself at this time, holds the shift and goes back to sleep. Nobody has to be here.', false),
+  hearings: flag('Hear a visitor’s trade', 'After the shift, the crew argues over the trade most visitors asked for, in public. One a day, about $0.30.', true),
   shift_at: { type: 'time', label: 'Shift time', about: 'India time. New daily prices arrive about 6:30 AM.', value: '07:00' },
   effort: pick('Thinking', 'Light and Normal use smaller Claude models. Deep gives Mortimer the largest one and costs about twice as much.', 'normal', { light: 'Light', normal: 'Normal', deep: 'Deep' }),
   day_budget: num('AI budget a day', 'The desk stops for the day when it is spent.', 4, 0.5, 8, 0.5, '$'),

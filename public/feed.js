@@ -34,6 +34,7 @@ export function callCard(c, st, { full = false } = {}) {
 export function item(x, st, open) {
   if (x.kind === 'owner') return `<p>${esc(x.text)}</p>`;
   if (x.kind === 'shift') return `<span>Daily shift</span><time>${day(x.at)}, ${clock(x.at)}</time>`;
+  if (x.kind === 'hearing') return `<span>Hearing</span><time>${day(x.at)}, ${clock(x.at)}. ${esc(x.text)}</time>`;
   if (x.kind === 'notice') return `<p>${x.status === 'working' ? '<i class="lamp"></i>' : ''}${esc(x.text.replace(/\d{4}-\d\d-\d\d/g, day))}</p>`;
   if (x.kind === 'refused') return `<p><b>${esc(x.by === 'Your limits' ? 'Stopped by your limits' : `Killed by ${x.by}`)}</b> <s>${esc(x.title)}</s></p><p>${esc(x.text)}</p>`;
   if (x.kind === 'setting') return `<p><b>${x.status === 'waiting' ? 'This adds risk. Confirm it yourself.' : x.status === 'declined' ? 'Left as it was' : 'Setting changed'}</b> ${esc(x.text)}</p>${x.status === 'waiting' && st.owner ? `<div class="answer"><button class="yes" data-do="confirm" data-id="${x.pending}">Confirm</button><button class="no" data-do="decline" data-id="${x.pending}">Leave it</button></div>` : ''}`;

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { MEASURES } from '../lab.js';
 import { ABOUT } from '../forge.js';
+import { drop, wanted } from '../hearings.js';
 import { STRUCTURES } from '../options.js';
 import { PROOF, held } from '../risk.js';
 import { FIELDS, change, check, complete, defaults, loosens, say } from '../settings.js';
@@ -36,21 +37,28 @@ export class Desk {
     const t = cut(text, 4000); if (!t) throw new Error('Say something first'); if (this.queue.length >= 5) throw new Error('Five messages are already waiting'); const talk = `X${Date.now()}`;
     const item = this.feed.add(shift ? { kind: 'shift', talk, public: true, text: 'Daily shift' } : { kind: 'owner', talk, text: t }); this.queue.push({ text: t, talk, shift, item }); this.run(); return item.id;
   }
+  /** Puts one trade before the crew, in public. The question is written here, from a coin and two numbers. */
+  async hear({ coin, hold, stop }) {
+    const { paths, stops_by_day, dead, saved, ...rate } = await this.market.call('ghosts', { coin, hold, stop }); const talk = `X${Date.now()}`, item = this.feed.add({ kind: 'hearing', talk, public: true, coin, name: rate.name, hold, stop, text: `${rate.name}, held up to ${hold} days, out ${stop}% lower` });
+    this.queue.push({ text: '', talk, hearing: { coin, name: rate.name, hold, stop, rate: { ...rate, dead: dead.map((x) => x.name) } }, item }); this.run(); return item.id;
+  }
   stop() { this.queue.length = 0; this.busy?.stop.abort(); return !!this.busy; }
   async run() {
     if (this.busy) return; const job = this.queue.shift(); if (!job) return; this.busy = { ...job, stop: new AbortController() }; this.tellStatus();
     const before = { n: this.talk.messages.length, seen: this.talk.seen };
-    try { await this.ready(job); if (job.shift) await this.review(job); await this.lead(job); } catch (e) {
+    try { await this.ready(job); if (job.shift) await this.review(job); await this.lead(job); if (job.shift && this.st.hearings) this.next = wanted(this.state, utc()); } catch (e) {
+      if (job.hearing) drop(this.state, job.hearing.coin); // a trade that can't be heard doesn't block the ones behind it
       if (job.shift) this.state.last_shift = null; // the alarm may try once more
       this.talk.messages.length = before.n; this.talk.seen = before.seen; // an unfinished exchange can't be continued, so it is taken back out of Mortimer's memory
       for (const x of this.feed.items) if (x.talk === job.talk && x.status === 'working') this.feed.set(x, { status: e.code === 'stopped' ? 'stopped' : 'failed' });
       if (!(e instanceof Stopped) && e.code !== 'budget') console.error(e); this.notice(job, e.code === 'stopped' ? 'Stopped. Nothing was decided.' : `The work stopped before it was finished. ${e.message}`, 'bad');
     }
-    await this.keep(); this.busy = null; this.tellStatus(); this.run();
+    await this.keep(); const next = this.next; this.next = null; if (next) await this.hear(next).catch((e) => { drop(this.state, next.coin); console.error('Hearing:', e.message); }); // still busy here, so the alarm doesn't take the gap for the end
+    this.busy = null; this.tellStatus(); this.run();
   }
   tellStatus() { this.feed.tell({ status: this.status() }); }
-  status() { return { busy: !!this.busy, shift: !!this.busy?.shift, waiting: this.queue.length }; }
-  notice(job, text, tone = 'plain') { return this.feed.add({ kind: 'notice', talk: job?.talk, public: !!job?.shift, text, tone }); }
+  status() { return { busy: !!this.busy, shift: !!this.busy?.shift, hearing: this.busy?.hearing?.name ?? null, waiting: this.queue.length }; }
+  notice(job, text, tone = 'plain') { return this.feed.add({ kind: 'notice', talk: job?.talk, public: !!(job?.shift || job?.hearing), text, tone }); }
 
   answer(id, what, note = '') {
     const c = this.state.calls.find((x) => x.id === id); if (!c) throw new Error('That call is gone'); if (c.status !== 'waiting') throw new Error('That call has already started, so your answer is fixed'); if (!['approved', 'rejected', null].includes(what)) throw new Error('Approve, reject or undo');
@@ -74,7 +82,7 @@ export class Desk {
 
   // ---- getting ready ----
   async ready(job) {
-    const day = utc(); if (this.day === day && this.market_status) return; const item = this.feed.add({ kind: 'notice', talk: job.talk, public: !!job.shift, text: 'Fetching the newest prices, futures, blockchain and volatility figures', status: 'working' });
+    const day = utc(); if (this.day === day && this.market_status) return; const item = this.feed.add({ kind: 'notice', talk: job.talk, public: !!(job.shift || job.hearing), text: 'Fetching the newest prices, futures, blockchain and volatility figures', status: 'working' });
     const s = await this.market.call('load', { fresh: true }), old = (Date.parse(day) - Date.parse(s.as_of)) / 86_400_000; if (old > 3) throw new Stopped(`The newest prices are from ${s.as_of}. That is too old to work with.`);
     this.market_status = s; this.state.coins = s.coins; this.day = day; await this.score(); await this.book.renew(s.as_of, day);
     const down = Object.keys(s.faults); this.feed.set(item, { status: 'done', text: `Market data is in, up to the close of ${s.as_of}.${down.length ? ` These sources did not answer, so older figures are used: ${down.join(', ')}.` : ''}` }); await this.keep();
@@ -114,7 +122,7 @@ export class Desk {
 
   /** Runs one agent and shows its work, step by step, in the feed. */
   async work(job, who, person, task, tools, { finish, server = [], shown = task, model, turns = 9 } = {}) {
-    const item = this.feed.add({ kind: 'run', talk: job.talk, public: !!job.shift, who, name: person.name, job: person.job, task: cut(shown, 700), status: 'working', steps: [], notes: [] }), [mdl, effort] = model ?? MODELS[this.st.effort].crew, began = Date.now();
+    const item = this.feed.add({ kind: 'run', talk: job.talk, public: !!(job.shift || job.hearing), who, name: person.name, job: person.job, task: cut(shown, 700), status: 'working', steps: [], notes: [] }), [mdl, effort] = model ?? MODELS[this.st.effort].crew, began = Date.now();
     const orders = this.st.crew_orders[who], system = `${HOUSE}\n\nYou are ${person.name}. ${person.prompt}${this.st.mandate ? `\n\nThe owner's standing orders for the desk: ${this.st.mandate}` : ''}${orders ? `\nThe owner's orders for you: ${orders}` : ''}\n\nSay in one short sentence what you are about to check before you use your instruments. Finish with ${finish}.`;
     try {
       const r = await runAgent({ client: this.client, purse: this.purse, perDay: this.st.day_budget, model: mdl, effort, system, messages: [{ role: 'user', content: `${this.context()}\n\nYOUR TASK\n${task}` }], tools, server, finish, turns, signal: this.busy.stop.signal, emit: (e) => this.step(item, e) });
@@ -151,7 +159,15 @@ Lessons: ${s.lessons.filter((l) => !l.off).map((l) => `[${l.id}] ${l.text}`).joi
     return this.work(job, who, person, `${task}${coins.length ? `\nCoins to look at: ${coins.join(', ')}` : ''}`, [...tools, ...(person.search && this.web ? [this.webTool(6)] : []), report], { finish: 'file_report', server: person.search && !this.web ? [this.search(5)] : [], shown: task });
   }
 
+  /** Mortimer's ruling on a visitor's trade. */
+  rule(job, a) {
+    const h = job.hearing; if (!h) throw new Error('This is only for a hearing'); if (job.ruled) throw new Error('You have already ruled'); const runs = this.feed.items.filter((x) => x.talk === job.talk && x.kind === 'run' && x.status === 'done'); if (runs.length < 2) throw new Error('Hear at least two specialists before you rule');
+    const r = { id: this.id('H'), coin: h.coin, name: h.name, hold: h.hold, stop: h.stop, on: utc(), price: h.rate.price, ruling: a.ruling, headline: cut(a.headline, 160), for: cut(a.for, 420), against: cut(a.against, 420), change: cut(a.change, 260), heard: runs.map((x) => x.name), past: h.rate.past, lost: h.rate.past - h.rate.won, talk: job.talk, item: job.item.id };
+    this.state.hearings = [...(this.state.hearings ?? []), r].slice(-60); job.ruled = true; drop(this.state, h.coin); this.feed.set(job.item, { ruling: r.id }); this.feed.tell({ refresh: true }); return 'Filed, and the visitor sees it. Close with one or two sentences.';
+  }
+
   async propose(job, a) {
+    if (job.hearing) throw new Error('A hearing only ends in a ruling. If the trade is worth a call, look at it again on the next shift');
     if (!Object.hasOwn(this.crew(), a.specialist)) throw new Error('"specialist" must be an id from the crew list');
     const c = String(a.coin ?? 'BTC').toUpperCase(), day = utc(), fresh_ = this.state.calls.filter((x) => x.made_on === day && x.answer === null && x.status === 'waiting'), others = this.state.calls.filter((x) => !fresh_.includes(x)), known = new Set([...this.state.guidance, ...this.state.lessons].filter((x) => !x.off).map((x) => x.id)); for (const u of a.used ?? []) if (!known.has(u)) throw new Error(`${u} is not guidance or a lesson`);
     const news = Object.hasOwn(this.crew(), 'news'); if (news && this.searched[c]?.on !== day) throw new Error(`${this.nameOf('news')} has not checked the news on ${c} today. Send them first`);
@@ -166,9 +182,9 @@ Lessons: ${s.lessons.filter((l) => !l.off).map((l) => `[${l.id}] ${l.text}`).joi
     if (v.verdict === 'refuse') { this.refused(job, c, idea.title, v.objection, 'Warden'); return { accepted: false, by: 'Warden', reason: v.objection }; }
     const keep = v.verdict === 'shrink' ? Math.max(0.1, Math.min(0.9, v.keep ?? 0.5)) : 1, plan = keep < 1 ? await ask(keep) : first; if (!plan.ok) { this.refused(job, c, idea.title, plan.why); return { accepted: false, by: "the owner's limits", reason: plan.why }; }
     const { ok, ...nums } = plan, call = { id: this.id('C'), by: a.specialist, ...nums, ...idea, ref: a.ref ?? null, evidence, objection: v.objection, watch: v.watch, shrunk: keep < 1 ? keep : null, sources: this.searched[c]?.sources ?? [], used: a.used ?? [], made_on: day, answer: null, note: null, status: 'waiting' };
-    this.state.calls.push(call); this.feed.add({ kind: 'call', talk: job.talk, public: !!job.shift, call: call.id }); await this.keep(); this.feed.tell({ refresh: true }); const { curve: _, ...told } = nums; return { accepted: true, id: call.id, warden: v, plan: told };
+    this.state.calls.push(call); this.feed.add({ kind: 'call', talk: job.talk, public: !!(job.shift || job.hearing), call: call.id }); await this.keep(); this.feed.tell({ refresh: true }); const { curve: _, ...told } = nums; return { accepted: true, id: call.id, warden: v, plan: told };
   }
-  refused(job, coin, title, why, by = 'Your limits') { this.feed.add({ kind: 'refused', talk: job.talk, public: !!job.shift, coin, title: cut(title, 80), text: why, by }); }
+  refused(job, coin, title, why, by = 'Your limits') { this.feed.add({ kind: 'refused', talk: job.talk, public: !!(job.shift || job.hearing), coin, title: cut(title, 80), text: why, by }); }
 
   // ---- Mortimer ----
   async lead(job) {
@@ -176,24 +192,27 @@ Lessons: ${s.lessons.filter((l) => !l.off).map((l) => `[${l.id}] ${l.text}`).joi
     const tools = [
       { name: 'send_specialists', description: `Send one or more specialists to work at the same time, and get their reports. The crew list in the latest DESK TODAY note says who is working and what each one does.`, input_schema: obj({ assignments: A(obj({ who: S('Id from the crew list'), task: S('What exactly to find out'), coins: A(S('Symbol'), 'Coins to look at, if you know them', 8) }, ['who', 'task']), '', 7) }), run: async ({ assignments }) => { const r = await Promise.allSettled(assignments.map((a) => this.specialist(job, a))); const bad = r.find((x) => x.status === 'rejected' && ['budget', 'cap', 'stopped'].includes(x.reason.code)); if (bad) throw bad.reason; return r.map((x, i) => (x.status === 'fulfilled' ? { from: assignments[i].who, ...x.value } : { from: assignments[i].who, failed: x.reason.message })); } },
       { name: 'propose_call', description: "Put one call through the owner's limits and Warden. If it survives, the owner sees it with approve and reject buttons. The news desk must have checked the coin today.", input_schema: obj({ specialist: S('Id of the specialist whose idea it is'), title: S('Short name for the call'), coin: S('Symbol'), ref: S('Test id (T..) or option position id (O..)'), news: obj({ url: S('Page Vulture found today'), stop_pct: N(''), target_pct: N(''), hold_days: N('') }), odds: N('Honest chance in % that it makes money after costs'), why: S('The logic, for the owner, 2 to 4 sentences'), wrong_if: S('What would prove it wrong'), used: A(S('Id'), 'Guidance or lessons that shaped it') }, ['specialist', 'title', 'coin', 'odds', 'why', 'wrong_if']), run: (a) => (this.proposing = (this.proposing ?? Promise.resolve()).catch(() => {}).then(() => this.propose(job, a))) },
+      { name: 'file_ruling', description: 'Only in a hearing: rule on the visitor\'s trade, once, after you have heard the crew.', input_schema: obj({ ruling: S('bury: I would not touch it. wait: not now, and I can name what would change that. defend: I would take it, small, on evidence that beats the base rate', { enum: ['bury', 'wait', 'defend'] }), headline: S('The ruling in one plain sentence, at most 140 characters'), for: S('The best honest case for the trade, at most 55 words'), against: S('What sinks it, or the biggest risk, at most 55 words'), change: S('The one thing you could check later that would change your mind, at most 30 words') }), run: (a) => this.rule(job, a) },
       { name: 'desk_record', description: 'All calls with results, the record of each specialist, and how the whole book behaves in shocks.', input_schema: obj({}), run: async () => ({ record: await this.market.call('record', { calls: this.state.calls }), book: await this.market.call('book', { calls: this.state.calls, settings: this.st }), calls: this.state.calls.slice(-25).map(({ curve, book_after, evidence, sources, legs, ...c }) => c) }) },
       ...[ // only the owner's own words can lead to these
         { name: 'change_setting', description: `Change one of the owner's settings because they asked. If it adds risk it waits for their confirmation. Settings: ${Object.entries(FIELDS).filter(([, f]) => !f.private).map(([k, f]) => `${k} (${f.label}${f.type === 'number' ? `, ${f.min} to ${f.max}` : f.type === 'pick' ? `: ${Object.keys(f.options).join('/')}` : f.type === 'flag' ? ', true/false' : f.type === 'coins' ? ', list of symbols' : ''})`).join('; ')}.`, input_schema: obj({ setting: S('', { enum: Object.keys(FIELDS).filter((k) => !FIELDS[k].private) }), value: { description: 'New value' } }), run: ({ setting, value }) => this.asked(job, setting, value) },
         { name: 'set_specialist', description: 'Switch a specialist on or off, or give it lasting orders, because the owner asked.', input_schema: obj({ who: S('Id from the crew list'), on: { type: 'boolean' }, orders: S('Lasting orders for this specialist') }, ['who']), run: ({ who, on, orders }) => { this.setCrew({ id: who, on, orders }); this.notice(job, `${{ ...CREW }[who]?.name ?? who}: ${[on === undefined ? null : on ? 'switched on' : 'switched off', orders === undefined ? null : 'new orders saved'].filter(Boolean).join(', ')}.`); return 'done, from the next task on'; } },
         { name: 'hire_specialist', description: `Create a new specialist the owner asked for. Instruments it may get: ${Object.keys(this.instruments()).join(', ')}.`, input_schema: obj({ name: S('One short name in the style of the crew'), job: S('Job in a few words'), orders: S('How it should work'), tools: A(S('Instrument'), ''), web_search: { type: 'boolean' } }), run: (a) => { const c = this.hire({ ...a, search: a.web_search }); this.notice(job, `${c.name} joins the crew: ${c.job}.`); return { hired: c.id, note: 'Available from the owner\'s next message' }; } },
-        { name: 'remember_guidance', description: 'Save a lasting preference the owner just stated, in their words. Not for one-off questions.', input_schema: obj({ text: S('The preference') }), run: ({ text }) => { const g = this.guide(text); this.notice(job, `Kept as guidance: ${g.text}`); return g; } }].map((t) => ({ ...t, run: (a) => { if (job.shift) throw new Error('Only the owner can lead to this, and nobody is talking to you during a shift'); return t.run(a); } })),
+        { name: 'remember_guidance', description: 'Save a lasting preference the owner just stated, in their words. Not for one-off questions.', input_schema: obj({ text: S('The preference') }), run: ({ text }) => { const g = this.guide(text); this.notice(job, `Kept as guidance: ${g.text}`); return g; } }].map((t) => ({ ...t, run: (a) => { if (job.shift || job.hearing) throw new Error('Only the owner can lead to this, and the owner is not talking to you now'); return t.run(a); } })),
       ...own];
-    const task = job.shift ? `[DAILY SHIFT] Nobody is asking a question. Run the desk for today: read the market, look at what is open, send every specialist on the crew who could add something, options included if there is an options desk, weigh their reports against each other, and put forward the calls you would defend, or none. Visitors can read this shift, so never repeat or hint at the owner's guidance, orders or reasons. End with what you decided and why, in at most 110 words, and name anyone you left out.` : `[OWNER] ${job.text}`;
+    const h = job.hearing, hearing = h && `[HEARING] Visitors of the desk have asked for one trade to be heard: buy ${h.name} (${h.coin}) at about $${h.rate.price}, hold it up to ${h.hold} days, and get out if it falls ${h.stop}%. The graveyard has already answered: ${JSON.stringify(h.rate)}. Give it a fair hearing. Send Vulture and at least two others who can say most about this coin, with tasks that could prove the trade right as well as wrong. Weigh them against each other, then file_ruling once. Visitors read all of this, so never repeat or hint at the owner's guidance, orders, positions or reasons. After the ruling, close in at most 40 words.`;
+    const task = hearing ? hearing : job.shift ? `[DAILY SHIFT] Nobody is asking a question. Run the desk for today: read the market, look at what is open, send every specialist on the crew who could add something, options included if there is an options desk, weigh their reports against each other, and put forward the calls you would defend, or none. Visitors can read this shift, so never repeat or hint at the owner's guidance, orders or reasons. End with what you decided and why, in at most 110 words, and name anyone you left out.` : `[OWNER] ${job.text}`;
     // Claude's thinking is bound to the exact instructions and tools it was made with. If a new version changes them, Mortimer starts a fresh page with a recap.
     const shape = createHash('sha256').update(JSON.stringify([LEAD, tools.map((t) => [t.name, t.description, t.input_schema])])).digest('hex');
     if (this.talk.size > LONG || (this.talk.shape && this.talk.shape !== shape)) { const last = this.feed.items.filter((x) => ['owner', 'lead'].includes(x.kind) && x.text).slice(-8, -1).map((x) => `${x.kind === 'owner' ? 'Owner' : 'You'}: ${x.text}`); this.talk = { messages: [], size: 0, seen: '', recap: last.join('\n').slice(-6000) }; } this.talk.shape = shape;
     const now = this.context(), about = now === this.talk.seen ? '' : `${now}\n\n`, recap = this.talk.recap ? `EARLIER, IN SHORT\n${this.talk.recap}\n\n` : ''; this.talk.seen = now; delete this.talk.recap; this.talk.messages.push({ role: 'user', content: `${recap}${about}${this.st.mandate && about ? `The owner's standing orders: ${this.st.mandate}\n\n` : ''}${task}` });
-    let item = null; const mine = () => (item ??= this.feed.add({ kind: 'lead', talk: job.talk, public: !!job.shift, text: '', steps: [], notes: [], status: 'working' })), [model, effort] = MODELS[this.st.effort].lead, SHOWN = new Set(own.map((t) => t.name).concat('desk_record')); mine();
+    let item = null; const mine = () => (item ??= this.feed.add({ kind: 'lead', talk: job.talk, public: !!(job.shift || job.hearing), text: '', steps: [], notes: [], status: 'working' })), [model, effort] = MODELS[this.st.effort].lead, SHOWN = new Set(own.map((t) => t.name).concat('desk_record')); mine();
     const r = await runAgent({ client: this.client, purse: this.purse, perDay: this.st.day_budget, model, effort, system: LEAD, messages: this.talk.messages, tools, turns: job.shift ? 16 : 12, signal: this.busy.stop.signal, emit: (e) => {
       if (e.type === 'words') this.feed.words(mine(), e.delta); else if (e.type === 'turn') { if (item) this.feed.set(item, { text: e.text || item.text }); if (e.more && item && !item.steps.length && !item.text) return; if (!e.more && item) { this.feed.set(item, { status: 'done' }); } }
       else if (e.type === 'tool') { if (SHOWN.has(e.tool)) this.step(mine(), e); else if (item) { this.feed.set(item, { status: 'done' }); item = null; } } else if (e.type === 'result') { if (item) this.step(item, e); } else if (e.type === 'note') this.step(mine(), e);
     } });
     for (const x of this.feed.items) if (x.talk === job.talk && x.kind === 'lead') { if (!x.text && !x.steps.length && !x.notes.length) { this.feed.items = this.feed.items.filter((y) => y !== x); this.feed.tell({ gone: x.id }, x); } else if (x.status === 'working') this.feed.set(x, { status: 'done' }); }
+    if (h && !job.ruled) throw new Stopped('The hearing ended without a ruling.');
     this.talk.size = JSON.stringify(this.talk.messages).length / 3.5; if (this.recall) this.remember(job, r.text).catch((e) => console.error('Long memory:', e.message));
   }
   asked(job, key, value) {
@@ -203,7 +222,7 @@ Lessons: ${s.lessons.filter((l) => !l.off).map((l) => `[${l.id}] ${l.text}`).joi
   }
   /** After a shift, the findings go into the long memory in words, so later work can search them by meaning. */
   async remember(job, text) {
-    if (!job.shift) return; const on = utc(), items = this.feed.items.filter((x) => x.talk === job.talk), out = [{ id: `${on}-shift`, kind: 'shift', on, text }]; for (const x of items) if (x.kind === 'run' && x.report?.report) out.push({ id: `${on}-${x.id}`, kind: x.job, on, text: `${x.report.headline} ${x.report.report}` }); else if (x.kind === 'refused') out.push({ id: `${on}-${x.id}`, kind: 'refused', on, text: `${x.title}: ${x.text}` });
+    if (!job.shift && !job.hearing) return; const on = utc(), items = this.feed.items.filter((x) => x.talk === job.talk), out = [job.hearing ? { id: `${on}-${job.item.id}`, kind: 'hearing', on, text: `Hearing of ${job.item.text}: ${this.state.hearings.at(-1).ruling}. ${this.state.hearings.at(-1).headline}` } : { id: `${on}-shift`, kind: 'shift', on, text }]; for (const x of items) if (x.kind === 'run' && x.report?.report) out.push({ id: `${on}-${x.id}`, kind: x.job, on, text: `${x.report.headline} ${x.report.report}` }); else if (x.kind === 'refused') out.push({ id: `${on}-${x.id}`, kind: 'refused', on, text: `${x.title}: ${x.text}` });
     await this.recall.save(out.filter((x) => x.text));
   }
 }

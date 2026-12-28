@@ -1,6 +1,6 @@
 // The graveyard: every line is a real past trade that started out like yours, drawn day by day until it ended.
 import { day, esc, num, pct } from './dom.js';
-import { lastShift } from './views.js';
+import { hearing, lastShift } from './views.js';
 
 const HOLDS = [[7, 'a week'], [14, 'two weeks'], [30, 'a month'], [60, 'two months'], [90, 'three months'], [180, 'half a year']], STOPS = [5, 8, 10, 15, 20, 25, 30, 40], pick = (k, v, list) => `<select data-dig="${k}" aria-label="${{ coin: 'Coin', hold: 'Hold for', stop: 'Get out if it falls' }[k]}">${list.map(([a, b]) => `<option value="${a}" ${String(a) === String(v) ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>`;
 const also = (list, v, say) => (list.some((x) => x[0] === v) ? list : [...list, [v, say(v)]].sort((a, b) => a[0] - b[0]));
@@ -20,9 +20,10 @@ export function grave(st, ui) {
   <form id="dig" class="dig"><span>Buy ${pick('coin', d.coin, coins.length ? coins : [['SOL', 'Solana']])}</span><span>hold it ${pick('hold', d.hold, also(HOLDS, d.hold, (v) => `${v} days`))}</span><span>get out ${pick('stop', d.stop, also(STOPS.map((x) => [x, `${x}% lower`]), d.stop, (v) => `${v}% lower`))}</span><button class="yes" ${ui.digging ? 'disabled' : ''}>${ui.digging ? 'Digging' : 'Dig'}</button></form>`}
   <div class="pit ${ui.digging ? 'digging' : ''}"><canvas id="pit" role="img" aria-label="${r ? `${r.past} past trades, ${r.past - r.won} of them lost money` : 'Past trades'}"></canvas>${ui.hole ? `<p class="bad">${esc(ui.hole)}</p>` : ui.digging ? '<p>Opening nine years of prices</p>' : ''}</div>
   ${r ? `<section class="epitaph v-${esc(r.verdict ?? 'rule')}">${r.verdict ? `<strong>${WORD[r.verdict]}</strong>` : ''}<p>${verdict(r)}</p></section>
+  ${r.ref ? '' : hearing(st, { coin: r.coin, hold: r.hold, stop: r.stop, price: r.price }, ui)}
   <div class="case"><section class="against"><h4>The dead</h4><ul class="corpses">${r.dead.map(corpse).join('')}</ul></section><section><h4>Got out alive</h4><ul class="corpses">${r.saved.map(corpse).join('') || '<li><span>Nobody worth naming.</span></li>'}</ul></section></div>
   <p class="dim">${r.ref ? '' : `Same on day one: ${esc(r.looks_like.join(', '))}. `}Real daily prices up to ${day(r.as_of)}, ${num(r.coins, 0)} coins, 1% taken off for costs, collapsed coins included. ${num(r.past, 0)} trades fell in only ${r.months} different months, so they are less proof than they look. ${r.paths.length < r.past ? `${r.paths.length} are drawn; the counts are of all of them. ` : ''}No AI wrote this page’s numbers. Not financial advice.</p>
-  ${st.owner && !r.ref ? `<div class="answer"><button class="yes" data-crewask ${st.ready ? '' : 'disabled'}>Put the crew on it</button></div>` : !st.owner ? '<div class="answer"><button class="no" data-go="talk">Watch my crew argue over a real one</button></div>' : ''}` : ''}${st.owner ? '' : `<div class="under">${lastShift(st)}</div>`}</div>`;
+  ${st.owner && !r.ref ? `<div class="answer"><button class="yes" data-crewask ${st.ready ? '' : 'disabled'}>Put the crew on it</button></div>` : ''}` : ''}${st.owner ? '' : `<div class="under">${lastShift(st)}</div>`}</div>`;
 }
 
 let frame = 0;

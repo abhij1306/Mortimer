@@ -9,6 +9,7 @@ import { openClaude } from './src/agent/claude.js';
 import { CREW, ROSTER } from './src/agent/crew.js';
 import { openDesk } from './src/agent/open.js';
 import { next, setAlarm } from './src/alarm.js';
+import { ask, docket } from './src/hearings.js';
 import { MEASURES, readRule } from './src/lab.js';
 import { fromOwner, scrubber } from './src/privacy.js';
 import { FIELDS } from './src/settings.js';
@@ -38,10 +39,10 @@ const bare = ({ note, heard, examined, ...c }) => c;
 async function view(owner) {
   const s = desk.state, st = s.settings, last = market_as_of(), money = await purse.read();
   const crew = [...ROSTER, ...st.custom.map(({ id, name, job, does }) => ({ id, name, job, does, custom: true }))].map((c) => ({ ...c, off: st.crew_off.includes(c.id) || (c.id === 'options' && !st.options), can_switch: !!CREW[c.id] || !!c.custom }));
-  const common = { owner, next_shift: alarm.fault ? null : next(st), alarm_fault: owner ? alarm.fault : null, status: desk.status(), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tools: desk.book.tools, coins: s.coins ?? [], tries: desk.book.tries(today()), book: bookNow(), record: s.record ?? null };
-  if (owner) return { ...common, ready: !!desk.client, settings: st, calls: s.calls, guidance: s.guidance.filter((g) => !g.off), lessons: s.lessons.filter((l) => !l.off), pending: s.pending, spend: { day: money.day, all: money.usd, total: money.total }, items: feed.items };
+  const common = { owner, next_shift: alarm.fault ? null : next(st), alarm_fault: owner ? alarm.fault : null, status: desk.status(), docket: docket(s), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tools: desk.book.tools, coins: s.coins ?? [], tries: desk.book.tries(today()), book: bookNow(), record: s.record ?? null };
+  if (owner) return { ...common, ready: !!desk.client, settings: st, calls: s.calls, hearings: s.hearings ?? [], guidance: s.guidance.filter((g) => !g.off), lessons: s.lessons.filter((l) => !l.off), pending: s.pending, spend: { day: money.day, all: money.usd, total: money.total }, items: feed.items };
   const clean = scrubber(s), { account, mandate, crew_orders, custom, ...limits } = st;
-  return { ...common, crew: clean(crew), strategies: clean(common.strategies), tools: clean(common.tools), settings: { ...limits, crew_orders: {}, custom: [] }, calls: clean(s.calls.map(bare)), guidance: [], lessons: clean(s.lessons.filter((l) => !l.off && !fromOwner(l, s))), pending: [], items: clean(feed.items.filter((x) => x.public)) };
+  return { ...common, crew: clean(crew), strategies: clean(common.strategies), tools: clean(common.tools), settings: { ...limits, crew_orders: {}, custom: [] }, calls: clean(s.calls.map(bare)), hearings: clean(s.hearings ?? []), guidance: [], lessons: clean(s.lessons.filter((l) => !l.off && !fromOwner(l, s))), pending: [], items: clean(feed.items.filter((x) => x.public)) };
 }
 const market_as_of = () => desk.market_status?.as_of ?? desk.book.asOf ?? null;
 /** The state of the whole book is worked out by the market process, which may take seconds to wake. The page gets the last answer at once and hears when a new one is in. */
@@ -83,16 +84,19 @@ function digAhead() {
   const missing = (desk.state.coins ?? []).map(([coin]) => ({ coin, stop: 15, hold: 30 })).filter((a) => !graves.has(JSON.stringify([a, market_as_of()]))); if (!missing.length || digging) return;
   digging = (async () => { for (const a of missing) { while (desk.busy) await new Promise((r) => setTimeout(r, 5000)); graves.set(JSON.stringify([a, market_as_of()]), await market.call('ghosts', a, 60_000).catch((e) => ({ error: e.message }))); } const fresh = [...graves].filter(([k]) => k.includes(`"${market_as_of()}"`) && k.includes('"stop":15,"hold":30')); await writeFile(`${READY}.new`, JSON.stringify(fresh)); await rename(`${READY}.new`, READY); })().catch((e) => console.error('Digging ahead:', e.message)).finally(() => { digging = null; });
 }
+const asked = new Set(), SALT = randomBytes(16);
 const charts = new Map();
 const OPEN = {
   view: (_, owner) => { if (!market.p && desk.state.coins) market.call('status', {}, 60_000).catch(() => {}); digAhead(); return view(owner); },
   test: ({ rule }) => tryRule(rule), dig,
+  async ask(a, _, who) { let n; try { n = ask(desk.state, a, who, asked, today()); } catch (e) { throw bad(e.message); } await desk.keep(); feed.tell({ refresh: true }); return { n }; },
   async candles({ coin }) { const c = String(coin ?? '').toUpperCase(); if (!/^[A-Z0-9_.]{1,12}$/.test(c)) throw bad('Which coin?'); const key = `${c} ${market_as_of()}`; if (!charts.has(key)) { if (charts.size > 60) charts.clear(); charts.set(key, await market.call('candles', { coin: c, days: 180 }, 90_000).catch((e) => { throw bad(e.message); })); } return charts.get(key); },
 };
 const mind = async () => { desk.client ??= await openClaude(); if (!desk.client) throw bad('This desk has no Claude connector yet'); };
 const OWNER = {
   async say({ text }) { await mind(); return { id: desk.say(text) }; },
   async shift({ scheduled }) { if (scheduled) { const [h, m] = desk.st.shift_at.split(':').map(Number), now = new Date(Date.now() + 5.5 * 3_600_000), mins = now.getUTCHours() * 60 + now.getUTCMinutes(); if (!desk.st.shift_on || desk.state.last_shift === today() || mins < h * 60 + m) return { skipped: true }; } await mind(); desk.state.last_shift = today(); return { id: desk.say('Daily shift', { shift: true }) }; },
+  async hear({ coin, hold, stop }) { await mind(); try { return { id: await desk.hear({ coin: String(coin).toUpperCase(), hold: +hold, stop: +stop }) }; } catch (e) { throw bad(e.message); } },
   stop: () => ({ stopped: desk.stop() }),
   answer: ({ id, answer, note }) => desk.answer(id, answer, note),
   async setting({ key, value }) { const r = desk.set(key, value); await desk.keep(); return r; },
@@ -116,7 +120,7 @@ createServer(async (req, res) => {
       if (name === 'enter') { if (!enter(b.code)) return send(401, { error: 'That is not the code' }); return send(200, { ok: true }, { 'set-cookie': `desk=${PASS}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000${req.headers['x-forwarded-proto'] === 'https' || process.env.SECURE ? '; Secure' : ''}` }); }
       if (name === 'leave') return send(200, {}, { 'set-cookie': 'desk=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0' });
       const mine = Object.hasOwn(OWNER, name); if (!mine && !Object.hasOwn(OPEN, name)) return send(404, { error: 'Not found' }); const owner = isOwner(req); if (mine && !owner) return send(401, { error: 'Only the owner can do that' });
-      try { return send(200, await (mine ? OWNER : OPEN)[name](b, owner)); } catch (e) { if (e instanceof TypeError || e instanceof RangeError) throw e; return send(e.http ?? 400, { error: e.message }); }
+      try { return send(200, await (mine ? OWNER : OPEN)[name](b, owner, createHmac('sha256', SALT).update(String(req.headers['fly-client-ip'] ?? req.headers['x-forwarded-for'] ?? req.socket.remoteAddress).split(',')[0]).digest('hex').slice(0, 16))); } catch (e) { if (e instanceof TypeError || e instanceof RangeError) throw e; return send(e.http ?? 400, { error: e.message }); }
     }
     const f = p === '/' ? 'index.html' : p.slice(1); if (!FILES.has(f)) return send(404, { error: 'Not found' }); const b = await readFile(new URL(`public/${f}`, import.meta.url)); res.writeHead(200, { ...head, 'content-type': TYPES[extname(f)], ...(f.startsWith('fonts/') ? { 'cache-control': 'public, max-age=31536000, immutable' } : {}) }); res.end(b);
   } catch (e) { if (!e.http) console.error(e); if (res.headersSent) return res.end(); send(e.http ?? 500, { error: e.http ? e.message : 'Something went wrong on the desk' }); }

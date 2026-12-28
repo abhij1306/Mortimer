@@ -86,3 +86,8 @@ nav em { font: 700 .7rem/1.5 Martian, monospace; background: var(--rust); color:
 .under { display: none; }
 @media (max-width: 1180px) { .under { display: block; margin-top: 34px; } }
 .shift h2 { font: 800 1.9rem/1 Shoulders, Impact, sans-serif; margin-bottom: 10px; }
+.k-hearing { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin: 26px 0 4px; } .k-hearing span { font: 800 2.2rem/1 Shoulders, Impact, sans-serif; text-transform: uppercase; } .k-hearing time { color: var(--ash); }
+.hearing { margin: 34px 0 30px; padding: 22px 24px; display: grid; gap: 14px; background: var(--grit), var(--plate2); clip-path: var(--cut); } .hearing h2 { margin: 0; } .hearing .answer { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.ruling { font-size: 1.12rem; } .ruling b { display: block; font: 800 2.6rem/1 Shoulders, Impact, sans-serif; text-transform: uppercase; margin-bottom: 6px; } .r-bury b, b.r-bury { color: var(--rust); } .r-wait b, b.r-wait { color: var(--ash); } .r-defend b, b.r-defend { color: var(--sulphur); }
+.heard { display: grid; gap: 8px; } .heard button { font-size: .9rem; line-height: 1.45; } .heard button:hover { color: var(--sulphur); }
+@media (max-width: 760px) { .hearing { padding: 18px 16px; } }
