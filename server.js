@@ -16,7 +16,7 @@ import { FIELDS } from './src/settings.js';
 
 const DATA = process.env.DATA || 'data', PORT = +(process.env.PORT || 8080), bad = (m, code = 400) => Object.assign(new Error(m), { http: code }), today = () => new Date().toISOString().slice(0, 10), sha = (s) => createHash('sha256').update(String(s)).digest();
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
-const FILES = new Set(['index.html', 'style.css', 'app.js', 'feed.js', 'views.js', 'charts.js', 'grave.js', 'eye.js', 'dom.js', 'fonts/shoulders.woff2', 'fonts/martian.woff2', 'fonts/archivo.woff2']);
+const FILES = new Set(['index.html', 'style.css', 'app.js', 'feed.js', 'views.js', 'charts.js', 'grave.js', 'terms.js', 'today.js', 'eye.js', 'dom.js', 'fonts/shoulders.woff2', 'fonts/martian.woff2', 'fonts/archivo.woff2']);
 await mkdir(DATA, { recursive: true });
 /** The owner's code is made once and kept in a file only this machine's user can read. */
 const CODE = process.env.OWNER_CODE || (await readFile(`${DATA}/owner-code`, 'utf8').then((s) => s.trim(), async () => { const c = randomBytes(12).toString('hex'); await writeFile(`${DATA}/owner-code`, c, { mode: 0o600 }); return c; }));

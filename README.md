@@ -4,7 +4,7 @@ The humans left. The market didn't. Mortimer is the machine that kept it open: a
 
 You talk to Mortimer. It sends a crew of specialists to work, reads their reports against each other, and brings you the few trades that survive. You approve, reject, or change how the desk works.
 
-![Mortimer after a real shift: five specialists have reported and one call waits for the owner](docs/mortimer.jpg)
+![Mortimer's first page: one trade idea with what it could lose and make, the case for it and the case against it](docs/mortimer.jpg)
 
 **This is not financial advice.** Nothing here can place an order, and it has no exchange account. Every call is followed on real prices afterwards and scored, approved or not.
 
@@ -28,7 +28,7 @@ Anyone can open the page, name a coin, a holding time and a way out, and see eve
 
 ## It builds its own instruments
 
-When the ready-made measures can't say what an agent means, it writes a small function of its own. The Sprite runs that code over every day of every coin since 2017, about 600,000 times, and hands back how its values spread. Then the idea has to survive the same tests as any other. The code, its author and its results are on the page under Strategies.
+When the ready-made measures can't say what an agent means, it writes a small function of its own. The Sprite runs that code over every day of every coin since 2017, about 600,000 times, and hands back how its values spread. Then the idea has to survive the same tests as any other. The code, its author and its results are on the page under What works.
 
 Code written by an AI that also reads the web is not trusted (`src/forge.js`, `src/bench.js`). It runs with no network, can't start another program, can't write a file, can read only the price table, and is stopped after a minute. It is given one day at a time with nothing after it, so it can't look into the future even by mistake.
 
