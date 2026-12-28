@@ -23,7 +23,7 @@ export function script(r, st) {
   const called = r.items.find((x) => x.kind === 'call'), call = called && st.calls.find((c) => c.id === called.call), refused = r.items.filter((x) => x.kind === 'refused'), ruling = st.hearings?.find((h) => h.talk === r.talk), warden = r.items.findLast((x) => x.kind === 'run' && x.who === 'risk');
   return { ...r, step, fight: !!(call || ruling || refused.length), live, first, last, cast, call, refused, ruling, warden, head };
 }
-const ORDER = (s) => (s.head.kind === 'shift' ? 'Find me a trade worth the risk, or tell me there is none.' : s.head.kind === 'hearing' ? `A visitor asks: should I buy ${s.head.name}, hold it up to ${s.head.hold} days and sell if it drops ${s.head.stop}%?` : s.head.text);
+const ORDER = (s) => (s.head.kind === 'shift' ? 'Find me a trade worth the risk, or tell me there is none.' : s.head.kind === 'hearing' ? `Somebody asks: should I buy ${s.head.name}, hold it up to ${s.head.hold} days and sell if it drops ${s.head.stop}%?` : s.head.text);
 const face = (who, name, job) => `<b>${esc(name)}</b><small>${esc(jobOf(who, job))}</small>`;
 
 /** The two sides of the argument, in the agents' own words. */
