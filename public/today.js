@@ -6,7 +6,7 @@ import { esc, num, pct, price } from './dom.js';
 export const title = (st) => (st.owner ? 'AI agents hunt crypto trades.<br><i>You decide.</i>' : 'AI agents hunt crypto trades.<br><i>A human decides.</i>');
 /** Under the conversation: the ideas that still wait for the owner, so they are the last thing on screen. */
 export function waiting(st) {
-  const last = st.items.findLast((x) => x.talk)?.talk, shown = new Set(st.items.filter((x) => x.kind === 'call' && x.talk === last).map((x) => x.call)), due = st.calls.filter((c) => c.answer === null && c.status === 'waiting' && !shown.has(c.id)).reverse(); if (st.status.busy) return '';
+  const last = st.items.findLast((x) => x.talk)?.talk, shown = new Set(st.items.filter((x) => x.kind === 'call' && x.talk === last).map((x) => x.call)), due = st.calls.filter((c) => c.answer === null && c.status === 'waiting' && !shown.has(c.id)).reverse(); if (st.status.busy) return ''; if (!st.items.some((x) => x.talk)) return '<section class="boot"><h2>What should I look for?</h2><p>Name a coin, a worry or a risk you can live with. I send the right agents and come back with a trade, or tell you there is none.</p></section>';
   return `${due.slice(0, 2).map((c, i) => `<section class="due"><h2 class="kicker">${i ? 'And this one' : 'Waiting for your answer'}</h2><article class="call">${callCard(c, st, { brief: true })}</article></section>`).join('')}`;
 }
 /** What a visitor meets first: the agents at work. */

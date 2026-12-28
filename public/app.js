@@ -119,4 +119,5 @@ await attempt(async () => {
   const old = (() => { try { return localStorage.getItem('owner-code'); } catch { return null; } })(), given = /^#owner=(.+)$/.exec(location.hash)?.[1] ?? old; if (given) { history.replaceState(null, '', '/'); try { await post('enter', { code: decodeURIComponent(given) }); } catch { /* an old code just means a visitor's view */ } try { localStorage.removeItem('owner-code'); } catch { /* fine */ } }
   const link = /^#([A-Za-z0-9]{1,12})-(\d{1,3})-(\d{1,2})$/.exec(location.hash); if (link) ui.dig = { coin: link[1].toUpperCase(), hold: +link[2], stop: +link[3] }; await load(); go(link ? 'grave' : 'today'); listen();
 });
+if (!st) { $('page').innerHTML = '<section class="boot"><h2>Mortimer doesn’t answer</h2><p>His desk can’t be reached right now.</p><button class="yes" id="again">Try again</button></section>'; $('again').onclick = (e) => { e.stopPropagation(); location.reload(); }; }
 void line; window.desk = { eye };
