@@ -1,10 +1,10 @@
-// Talks to the market process. It starts when first needed and leaves after ten quiet minutes, so its memory is given back.
+// Talks to the market process. It starts when first needed and leaves after three quiet minutes, so its memory is given back.
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 export class MarketClient {
-  constructor({ dir = 'data', emit = () => {}, idle = 600_000 } = {}) { Object.assign(this, { dir, emit, idle, waiting: new Map(), n: 0, p: null }); }
+  constructor({ dir = 'data', emit = () => {}, idle = 180_000 } = {}) { Object.assign(this, { dir, emit, idle, waiting: new Map(), n: 0, p: null }); }
   start() {
     const p = spawn(process.execPath, ['--max-old-space-size=1300', fileURLToPath(new URL('worker.js', import.meta.url)), this.dir], { stdio: ['pipe', 'pipe', 'inherit'] }); this.p = p;
     createInterface({ input: p.stdout }).on('line', (l) => { const r = JSON.parse(l); if (r.event) return this.emit(r.event); const w = this.waiting.get(r.id); this.waiting.delete(r.id); if (r.error) w?.no(new Error(r.error)); else w?.ok(r.ok); });

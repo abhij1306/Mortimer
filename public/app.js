@@ -72,14 +72,14 @@ async function digUp(ask) {
 function render() { chrome(); const ids = new Set(st.items.map((x) => `i-${x.id}`)); for (const el of [...$('feed').children]) if (!ids.has(el.id)) el.remove(); for (const x of st.items) draw(x); pane(); page(); }
 /** Brings the idea that waits for an answer into view, as the first thing the owner sees. */
 const land = () => { const due = view === 'talk' && document.querySelector('.due'); if (due && !st.status.busy) { sticky = false; due.scrollIntoView(); } };
-function go(v, quiet) { if (st.owner && v === 'today') v = 'talk'; view = v; $('desk').classList.remove('down'); seeing = null; $('desk').classList.remove('peek'); chrome(); page(); pane(); $('scroll').scrollTop = v === 'talk' && st.owner ? $('scroll').scrollHeight : 0; sticky = true; grow(); land(); document.fonts.ready.then(() => requestAnimationFrame(land)); if (v === 'grave' && !quiet && !ui.dug && !ui.digging) digUp({ ...ui.dig }); }
+function go(v, quiet) { ui.code = null; if (st.owner && v === 'today') v = 'talk'; view = v; $('desk').classList.remove('down'); seeing = null; $('desk').classList.remove('peek'); chrome(); page(); pane(); $('scroll').scrollTop = v === 'talk' && st.owner ? $('scroll').scrollHeight : 0; sticky = true; grow(); land(); document.fonts.ready.then(() => requestAnimationFrame(land)); if (v === 'grave' && !quiet && !ui.dug && !ui.digging) digUp({ ...ui.dig }); }
 const see = (x) => { seeing = x; pane(); $('side').scrollTop = 0; $('desk').classList.add('peek'); };
 
 // ---- clicks ----
 const send = async (f) => { sticky = true; if (view !== 'talk') go('talk'); listen(); await attempt(f); if (!source) listen(); };
 const DO = {
   approve: (id) => post('answer', { id, answer: 'approved' }), reject: (id, el) => post('answer', { id, answer: 'rejected', note: el.parentElement.querySelector('input')?.value }), undo: (id) => post('answer', { id, answer: null }),
-  confirm: (id) => post('confirm', { id, yes: true }), decline: (id) => post('confirm', { id, yes: false }), forget: (id) => post('forget', { id }), fire: (id) => post('fire', { id }), stop: () => post('stop'), leave: () => post('leave'),
+  confirm: (id) => post('confirm', { id, yes: true }), decline: (id) => post('confirm', { id, yes: false }), forget: (id) => post('forget', { id }), fire: (id) => post('fire', { id }), stop: () => post('stop'), leave: () => post('leave'), newcode: async () => { if (!confirm('Make a new owner code? The old one stops working at once, on every device.')) return; const { code } = await post('newcode'); await post('enter', { code }); ui.code = code; page(); },
 };
 document.addEventListener('click', async (e) => {
   if (seeing && !e.target.closest('#side, [data-tip]')) { seeing = null; pane(); } const b = e.target.closest('button'); if (!b || b.dataset.tip) return; const d = b.dataset;

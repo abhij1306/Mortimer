@@ -20,10 +20,15 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const FILES = new Set(['index.html', 'style.css', 'app.js', 'feed.js', 'views.js', 'charts.js', 'grave.js', 'terms.js', 'today.js', 'stage.js', 'eye.js', 'dom.js', 'fonts/shoulders.woff2', 'fonts/martian.woff2', 'fonts/archivo.woff2']);
 await mkdir(DATA, { recursive: true });
 /** The owner's code is made once and kept in a file only this machine's user can read. */
-const CODE = process.env.OWNER_CODE || (await readFile(`${DATA}/owner-code`, 'utf8').then((s) => s.trim(), async () => { const c = randomBytes(12).toString('hex'); await writeFile(`${DATA}/owner-code`, c, { mode: 0o600 }); return c; }));
-const PASS = createHmac('sha256', CODE).update('desk').digest('hex');
+let CODE = process.env.OWNER_CODE || (await readFile(`${DATA}/owner-code`, 'utf8').then((s) => s.trim(), async () => { const c = randomBytes(12).toString('hex'); await writeFile(`${DATA}/owner-code`, c, { mode: 0o600 }); return c; }));
+let PASS = createHmac('sha256', CODE).update('desk').digest('hex');
+/** A new code for the owner. The old one, and every browser that was let in with it, stops working at once. */
+async function renewCode() { const c = randomBytes(12).toString('hex'); await writeFile(`${DATA}/owner-code.new`, c, { mode: 0o600 }); await rename(`${DATA}/owner-code.new`, `${DATA}/owner-code`); CODE = c; PASS = createHmac('sha256', c).update('desk').digest('hex'); for (const end of tabs) end(); return c; }
+/** Live views the owner has open. */
+const tabs = new Set();
+// The code is 96 random bits, so trying cannot find it. Wrong tries are capped, but never lock the owner out: a stranger could use that against them.
 let misses = 0, missDay = '';
-function enter(code) { if (missDay !== today()) { misses = 0; missDay = today(); } if (misses > 50) throw bad('Too many wrong codes today', 429); if (timingSafeEqual(sha(code), sha(CODE))) return true; misses++; return false; }
+function enter(code) { if (missDay !== today()) { misses = 0; missDay = today(); } if (timingSafeEqual(sha(code), sha(CODE))) return true; if (++misses > 50) throw bad('Too many wrong codes today', 429); return false; }
 const isOwner = (req) => { const c = /(?:^|;\s*)desk=([0-9a-f]{64})/.exec(req.headers.cookie ?? '')?.[1]; return c ? timingSafeEqual(sha(c), sha(PASS)) : req.headers['x-owner'] ? enter(req.headers['x-owner']) : false; };
 
 const { desk, feed, purse, market } = await openDesk(DATA);
@@ -43,8 +48,8 @@ async function view(owner) {
   const crew = [...ROSTER, ...st.custom.map(({ id, name, job, does }) => ({ id, name, job, does, custom: true }))].map((c) => ({ ...c, off: st.crew_off.includes(c.id) || (c.id === 'options' && !st.options), can_switch: !!CREW[c.id] || !!c.custom }));
   const common = { owner, next_shift: alarm.fault ? null : next(st), alarm_fault: owner ? alarm.fault : null, status: desk.status(), docket: docket(s), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tools: desk.book.tools, coins: s.coins ?? [], tries: desk.book.tries, book: bookNow(), record: s.record ?? null, past: s.past?.value ?? null };
   if (owner) return { ...common, items: feed.items.map(thin), ready: !!desk.client, settings: st, calls: s.calls, hearings: s.hearings ?? [], guidance: s.guidance.filter((g) => !g.off), lessons: s.lessons.filter((l) => !l.off), pending: s.pending, spend: { day: money.day, all: money.usd, total: money.total } };
-  const clean = scrubber(s), { account, mandate, crew_orders, custom, ...limits } = st;
-  return { ...common, crew: clean(crew), strategies: clean(common.strategies), tools: clean(common.tools), settings: { ...limits, crew_orders: {}, custom: [] }, calls: clean(s.calls.map(bare)), hearings: clean(s.hearings ?? []), guidance: [], lessons: clean(s.lessons.filter((l) => !l.off && !fromOwner(l, s))), pending: [], items: clean(feed.items.filter((x) => x.public).map(thin)) };
+  const clean = scrubber(s), { account, mandate, day_budget, crew_orders, custom, ...limits } = st, { account: f1, mandate: f2, day_budget: f3, ...fields } = FIELDS;
+  return { ...common, fields, crew: clean(crew), strategies: clean(common.strategies), tools: clean(common.tools), settings: { ...limits, crew_orders: {}, custom: [] }, calls: clean(s.calls.map(bare)), hearings: clean(s.hearings ?? []), guidance: [], lessons: clean(s.lessons.filter((l) => !l.off && !fromOwner(l, s))), pending: [], items: clean(feed.items.filter((x) => x.public).map(thin)) };
 }
 const market_as_of = () => desk.market_status?.as_of ?? desk.book.asOf ?? null;
 /** The state of the whole book is worked out by the market process, which may take seconds to wake. The page gets the last answer at once and hears when a new one is in. */
@@ -57,12 +62,14 @@ function bookNow() {
 
 if (!desk.state.coins && desk.book.asOf) market.call('status', {}, 60_000).then((s) => { desk.state.coins = s.coins; return desk.keep(); }).then(() => feed.tell({ refresh: true }), (e) => console.error('Coins:', e.message));
 
+let open = 0;
 /** Live view. It closes itself once the crew has been quiet for a while, so an open tab does not keep the machine awake. */
 function live(req, res, owner, head) {
+  if (open >= 300) { res.writeHead(503, head); return res.end(); } open++;
   res.writeHead(200, { ...head, 'content-type': 'text/event-stream', 'x-accel-buffering': 'no' }); const send = (x) => res.write(`data: ${JSON.stringify(x)}\n\n`); let quiet; const clean = owner ? null : scrubber(desk.state);
   const rest = () => { clearTimeout(quiet); if (!desk.busy) quiet = setTimeout(() => { send({ closed: true }); res.end(); }, 20_000); };
   const watch = (all, about) => { const m = all.item ? { item: thin(all.item) } : all; if (owner) send(m); else if (m.status || m.refresh) send(m); else if (about?.public && (m.item || m.gone)) send(clean(m)); else return; rest(); }, beat = setInterval(() => res.write(': \n\n'), 15_000);
-  feed.watchers.add(watch); send({ status: desk.status() }); rest(); res.on('close', () => { feed.watchers.delete(watch); clearTimeout(quiet); clearInterval(beat); });
+  const kick = () => { send({ closed: true }); res.end(); }; if (owner) tabs.add(kick); feed.watchers.add(watch); send({ status: desk.status() }); rest(); res.on('close', () => { open--; tabs.delete(kick); feed.watchers.delete(watch); clearTimeout(quiet); clearInterval(beat); });
 }
 
 // ---- rule tests for visitors: this machine's own processor, no AI, one at a time, remembered, and capped each day ----
@@ -95,8 +102,10 @@ function walkAhead() {
 const asked = new Set(), SALT = randomBytes(16);
 const charts = new Map();
 const OPEN = {
-  view: (_, owner) => { if (!market.p && desk.state.coins) market.call('status', {}, 60_000).catch(() => {}); digAhead(); walkAhead(); return view(owner); },
-  test: ({ rule }) => tryRule(rule), dig,
+  view: (_, owner) => { digAhead(); walkAhead(); return view(owner); },
+  test: ({ rule }) => tryRule(rule),
+  // Whoever tests one trade usually tries another, so the prices are loaded behind the first answer. Someone who only watches doesn't cost that memory.
+  dig: (a) => { if (!market.p && desk.state.coins) market.call('status', {}, 60_000).catch(() => {}); return dig(a); },
   step({ item, step }, owner) { const x = feed.items.find((q) => q.id === item && (owner || q.public)), s = x?.steps?.find((q) => q.id === step); if (!s) throw bad('That step is gone'); return owner ? s : scrubber(desk.state)(s); },
   async ask(a, _, who) { let n; try { n = ask(desk.state, a, who, asked, today()); } catch (e) { throw bad(e.message); } await desk.keep(); feed.tell({ refresh: true }); return { n }; },
   async candles({ coin }) { const c = String(coin ?? '').toUpperCase(); if (!/^[A-Z0-9_.]{1,12}$/.test(c)) throw bad('Which coin?'); const key = `${c} ${market_as_of()}`; if (!charts.has(key)) { if (charts.size > 60) charts.clear(); charts.set(key, await market.call('candles', { coin: c, days: 180 }, 90_000).catch((e) => { throw bad(e.message); })); } return charts.get(key); },
@@ -115,6 +124,7 @@ const OWNER = {
   confirm: ({ id, yes }) => desk.confirm(id, yes === true),
   async guide({ text }) { const g = desk.guide(text); await desk.keep(); return g; },
   forget: ({ id }) => desk.forget(id),
+  async newcode() { if (process.env.OWNER_CODE) throw bad('This desk takes its code from its settings'); return { code: await renewCode() }; },
   async share({ talk, on }) { desk.share(String(talk), on === true); },
 };
 const body = async (req) => { let s = ''; for await (const c of req) { s += c; if (s.length > 20_000) throw bad('Too long', 413); } try { return JSON.parse(s || '{}'); } catch { throw bad('Unreadable request'); } };
@@ -131,6 +141,7 @@ createServer(async (req, res) => {
       const mine = Object.hasOwn(OWNER, name); if (!mine && !Object.hasOwn(OPEN, name)) return send(404, { error: 'Not found' }); const owner = isOwner(req); if (mine && !owner) return send(401, { error: 'Only the owner can do that' });
       try { return send(200, await (mine ? OWNER : OPEN)[name](b, owner, createHmac('sha256', SALT).update(String(req.headers['fly-client-ip'] ?? req.headers['x-forwarded-for'] ?? req.socket.remoteAddress).split(',')[0]).digest('hex').slice(0, 16))); } catch (e) { if (e instanceof TypeError || e instanceof RangeError) throw e; return send(e.http ?? 400, { error: e.message }); }
     }
+    if (p === '/robots.txt') { res.writeHead(200, { ...head, 'content-type': 'text/plain' }); return res.end('User-agent: *\nDisallow: /api/\n'); }
     const f = p === '/' ? 'index.html' : p.slice(1); if (!FILES.has(f)) return send(404, { error: 'Not found' }); const b = await readFile(new URL(`public/${f}`, import.meta.url)); res.writeHead(200, { ...head, 'content-type': TYPES[extname(f)], ...(f.startsWith('fonts/') ? { 'cache-control': 'public, max-age=31536000, immutable' } : {}) }); res.end(b);
   } catch (e) { if (!e.http) console.error(e); if (res.headersSent) return res.end(); send(e.http ?? 500, { error: e.http ? e.message : 'Something went wrong on the desk' }); }
 }).listen(PORT, '0.0.0.0', () => console.log(`The desk is open on ${PORT}`));

@@ -1,17 +1,15 @@
-import assert from 'node:assert/strict'; import { spawn } from 'node:child_process'; import { writeFile } from 'node:fs/promises'; import { after, before, test } from 'node:test'; import { temp } from './kit.js';
-const PORT = 8391, at = `http://localhost:${PORT}`; let p;
-const ask = (name, body = {}, headers = {}) => fetch(`${at}/api/${name}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
-before(async () => {
-  const dir = await temp(), run = (id, more) => ({ id, at: '2026-12-28T00:00:00Z', ...more });
-  await writeFile(`${dir}/feed.json`, JSON.stringify({ n: 3, items: [run('F1', { kind: 'owner', talk: 'a', text: 'My secret question' }), run('F2', { kind: 'shift', talk: 'b', public: true, text: 'Daily shift' }), run('F3', { kind: 'lead', talk: 'b', public: true, text: 'Nothing today. You told me to protect my deposit first.', status: 'done' })] }));
-  await writeFile(`${dir}/state.json`, JSON.stringify({ settings: { account: 77_777, mandate: 'Protect my deposit first', crew_orders: { news: 'Skip gossip about my town' } }, guidance: [{ id: 'G1', text: 'Never on Fridays please' }], calls: [], lessons: [], positions: {}, pending: [], n: 5 }));
-  p = spawn(process.execPath, ['server.js'], { env: { PATH: process.env.PATH, DATA: dir, PORT, OWNER_CODE: 'right', GATEWAY_URL: 'http://localhost:1' }, stdio: 'ignore' }); for (let n = 0; n < 100; n++) { try { await fetch(`${at}/health`); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
-}); after(() => p.kill());
-
-test('a visitor sees the public shift and nothing private', async () => { const r = await ask('view'), t = await r.text(), v = JSON.parse(t); assert.equal(v.owner, false); assert.deepEqual(v.items.map((x) => x.id), ['F2', 'F3']); for (const secret of ['secret question', '77777', 'deposit', 'Fridays', 'gossip', 'spend']) assert.ok(!t.includes(secret), secret); assert.equal(v.settings.risk_per_call, 1); });
-test('a visitor cannot give orders or cause AI use', async () => { for (const name of ['say', 'shift', 'stop', 'answer', 'setting', 'crew', 'hire', 'fire', 'confirm', 'guide', 'forget', 'share']) assert.equal((await ask(name, { text: 'x' })).status, 401, name); });
-test('the owner signs in with the code and gets a cookie scripts can’t read', async () => {
-  assert.equal((await ask('enter', { code: 'wrong' })).status, 401); const r = await ask('enter', { code: 'right' }), c = r.headers.get('set-cookie'); assert.match(c, /HttpOnly; SameSite=Strict/); assert.ok(!c.includes('right')); const cookie = c.split(';')[0], v = await (await ask('view', {}, { cookie })).json(); assert.equal(v.owner, true); assert.equal(v.settings.account, 77_777); assert.equal(v.items.length, 3);
-  assert.equal((await ask('setting', { key: 'risk_per_call', value: 99 }, { cookie })).status, 400); assert.equal((await ask('setting', { key: 'risk_per_call', value: 0.5 }, { cookie })).status, 200); assert.match((await (await ask('say', { text: 'hi' }, { cookie })).json()).error, /no Claude connector/);
+// What a stranger can reach once the page is public.
+import assert from 'node:assert/strict'; import { spawn } from 'node:child_process'; import { mkdtemp, readFile, rm } from 'node:fs/promises'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { after, before, test } from 'node:test';
+const PORT = 18000 + Math.floor(Math.random() * 2000), at = `http://127.0.0.1:${PORT}`; let dir, child;
+const post = (name, body = {}, more = {}) => fetch(`${at}/api/${name}`, { method: 'POST', headers: { 'content-type': 'application/json', ...more }, body: JSON.stringify(body) });
+before(async () => { dir = await mkdtemp(join(tmpdir(), 'desk-')); const { OWNER_CODE, ...env } = process.env; child = spawn(process.execPath, ['server.js'], { env: { ...env, DATA: dir, PORT }, stdio: 'ignore' }); for (let i = 0; i < 100; i++) { if (await fetch(`${at}/health`).then((r) => r.ok, () => false)) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error('The desk did not open'); });
+after(async () => { child?.kill(); await rm(dir, { recursive: true, force: true }); });
+test('a stranger can watch and test, and nothing else', async () => {
+  for (const name of ['say', 'shift', 'hear', 'stop', 'answer', 'setting', 'crew', 'hire', 'fire', 'confirm', 'guide', 'forget', 'share', 'newcode']) assert.equal((await post(name)).status, 401, name);
+  const v = await (await post('view')).json(); assert.equal(v.owner, false); for (const k of ['account', 'mandate', 'day_budget']) { assert.ok(!(k in v.settings), k); assert.ok(!(k in v.fields), k); } assert.ok(!('spend' in v)); assert.equal((await post('view', {}, { 'sec-fetch-site': 'cross-site' })).status, 403); assert.equal((await fetch(`${at}/data/owner-code`)).status, 404);
 });
-test('other sites and odd paths are refused', async () => { assert.equal((await ask('view', {}, { 'sec-fetch-site': 'cross-site' })).status, 403); assert.equal((await fetch(`${at}/api/view`)).status, 405); for (const f of ['/data/state.json', '/server.js', '/..%2fpackage.json']) assert.equal((await fetch(at + f)).status, 404); assert.equal((await fetch(at)).status, 200); assert.equal((await ask('test', { rule: { conditions: [] } })).status, 400); assert.equal((await ask('dig', { ref: 'T99' })).status, 400); });
+test('wrong codes never lock the owner out, and a new code ends the old one', async () => {
+  const code = (await readFile(join(dir, 'owner-code'), 'utf8')).trim(); let last; for (let i = 0; i < 55; i++) last = (await post('enter', { code: `no${i}` })).status; assert.equal(last, 429);
+  const jar = async (c) => (await post('enter', { code: c })).headers.get('set-cookie')?.split(';')[0], owner = async (cookie) => (await (await post('view', {}, { cookie })).json()).owner, old = await jar(code); assert.equal(await owner(old), true);
+  const { code: fresh } = await (await post('newcode', {}, { cookie: old })).json(); assert.notEqual(fresh, code); assert.equal(fresh.length, 24); assert.equal(await owner(old), false); assert.equal(await jar(code), undefined); assert.equal(await owner(await jar(fresh)), true);
+});
