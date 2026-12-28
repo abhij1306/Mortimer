@@ -1,6 +1,6 @@
 // The other rooms: the book, all calls, strategies, settings.
 import { callCard, grade } from './feed.js';
-import { day, esc, num, paras, pct, post, words } from './dom.js';
+import { clock, day, esc, num, paras, pct, post, words } from './dom.js';
 
 const bar = (label, v, max, unit = '%') => { const p = Math.min(100, (100 * Math.abs(v)) / (max || 1)); return `<div class="gauge ${p > 85 ? 'hot' : ''}"><span>${label}</span><b>${num(Math.abs(v))}${unit}</b><small>of ${num(max)}${unit}</small><i><u style="width:${p}%"></u></i></div>`; };
 const row = (c) => `<button class="line" data-call="${c.id}"><b>${esc(c.kind === 'option' ? c.name : c.name)}</b><span class="mono">${c.status === 'open' ? pct(c.now_pct) : c.status === 'closed' ? pct(c.result_pct) : `${num(c.risk_pct)}% at risk`}</span></button>`;
@@ -10,6 +10,7 @@ export function side(st) {
   ${b.moves_together?.length ? `<p class="dim">${b.moves_together.map(([x, y, k]) => `${esc(x)} and ${esc(y)} move together (${num(k)})`).join('. ')}.</p>` : ''}
   <h2>${st.owner ? 'Waiting for you' : 'Waiting for the owner'}</h2>${due.length ? due.map(row).join('') : '<p class="dim">Nothing. It has not found a reason to bother you.</p>'}${st.pending.length ? `<p class="warn">${st.pending.length} setting change${st.pending.length > 1 ? 's' : ''} to confirm in the conversation.</p>` : ''}
   <h2>Running</h2>${on.length ? on.map(row).join('') : '<p class="dim">No open calls.</p>'}
+  <h2>Next shift</h2>${st.next_shift ? `<p>${st.status.shift ? 'On shift now.' : `Wakes itself ${new Date(st.next_shift).toLocaleDateString("en-GB", { weekday: "long" })} at ${clock(st.next_shift)}, your time.`}</p>` : `<p class="dim">${esc(st.alarm_fault ?? 'Only when the owner asks.')}</p>`}
   <h2>Data</h2><p class="dim">Daily closes up to ${day(st.as_of) || 'the first load'}. No order is ever placed. Calls are followed on real prices and scored. Not financial advice.</p>
   <p class="dim">Prices and blockchain: <a href="https://coinmetrics.io" target="_blank" rel="noopener">Coin Metrics</a> (<a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>). Candles and futures: <a href="https://data.binance.vision" target="_blank" rel="noopener">Binance Vision</a> (<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>). Option volatility: <a href="https://derivasys.com" target="_blank" rel="noopener">Derivasys</a>.</p>`;
 }

@@ -8,6 +8,7 @@ import { extname } from 'node:path';
 import { openClaude } from './src/agent/claude.js';
 import { CREW, ROSTER } from './src/agent/crew.js';
 import { openDesk } from './src/agent/open.js';
+import { next, setAlarm } from './src/alarm.js';
 import { MEASURES, readRule } from './src/lab.js';
 import { fromOwner, scrubber } from './src/privacy.js';
 import { FIELDS } from './src/settings.js';
@@ -27,13 +28,17 @@ const { desk, feed, purse, market } = await openDesk(DATA);
 /** The Sprite sleeps when nobody is connected, so it is held awake while the crew works. */
 const awake = (on) => { if (awake.on === on) return; awake.on = on; spawn('sprite-env', on ? ['keep-awake', '--for', '45m'] : ['keep-awake', '--release'], { stdio: 'ignore' }).on('error', () => {}); };
 feed.watchers.add((m) => { if (m.status) awake(m.status.busy); });
+/** The alarm follows the owner's settings, whoever changed them. */
+const alarm = { for: null, fault: null, line: Promise.resolve() }, SHIFT = new URL('scripts/shift.js', import.meta.url).pathname;
+function wind() { const { shift_on, shift_at } = desk.st, want = `${shift_on} ${shift_at}`; if (alarm.for === want) return; alarm.for = want; alarm.line = alarm.line.then(() => setAlarm({ shift_on, shift_at }, SHIFT)).then(() => { alarm.fault = null; }, (e) => { alarm.fault = shift_on ? e.message : null; if (shift_on) console.error('Alarm:', e.message); }).then(() => feed.tell({ refresh: true })); }
+wind(); feed.watchers.add((m) => { if (m.refresh) wind(); });
 
 // ---- what each kind of reader sees ----
 const bare = ({ note, heard, examined, ...c }) => c;
 async function view(owner) {
   const s = desk.state, st = s.settings, last = market_as_of(), money = await purse.read();
   const crew = [...ROSTER, ...st.custom.map(({ id, name, job, does }) => ({ id, name, job, does, custom: true }))].map((c) => ({ ...c, off: st.crew_off.includes(c.id) || (c.id === 'options' && !st.options), can_switch: !!CREW[c.id] || !!c.custom }));
-  const common = { owner, status: desk.status(), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tools: desk.book.tools, coins: s.coins ?? [], tries: desk.book.tries(today()), book: bookNow(), record: s.record ?? null };
+  const common = { owner, next_shift: alarm.fault ? null : next(st), alarm_fault: owner ? alarm.fault : null, status: desk.status(), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tools: desk.book.tools, coins: s.coins ?? [], tries: desk.book.tries(today()), book: bookNow(), record: s.record ?? null };
   if (owner) return { ...common, ready: !!desk.client, settings: st, calls: s.calls, guidance: s.guidance.filter((g) => !g.off), lessons: s.lessons.filter((l) => !l.off), pending: s.pending, spend: { day: money.day, all: money.usd, total: money.total }, items: feed.items };
   const clean = scrubber(s), { account, mandate, crew_orders, custom, ...limits } = st;
   return { ...common, crew: clean(crew), strategies: clean(common.strategies), tools: clean(common.tools), settings: { ...limits, crew_orders: {}, custom: [] }, calls: clean(s.calls.map(bare)), guidance: [], lessons: clean(s.lessons.filter((l) => !l.off && !fromOwner(l, s))), pending: [], items: clean(feed.items.filter((x) => x.public)) };

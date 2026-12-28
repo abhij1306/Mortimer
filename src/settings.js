@@ -25,7 +25,7 @@ export const FIELDS = {
   sell_options: flag('Positions that collect premium', 'Credit spreads and iron condors. They win often and lose big when they lose, still inside your limits.', true, true),
   only_coins: coins('Only these coins', 'Leave empty for the 40 most traded.'),
   never_coins: coins('Never these coins', ''),
-  shift_on: flag('Daily shift', 'The full team works once a day without being asked.', false),
+  shift_on: flag('Daily shift', 'The machine sleeps, wakes itself at this time, holds the shift and goes back to sleep. Nobody has to be here.', false),
   shift_at: { type: 'time', label: 'Shift time', about: 'India time. New daily prices arrive about 6:30 AM.', value: '07:00' },
   effort: pick('Thinking', 'Light and Normal use smaller Claude models. Deep gives Mortimer the largest one and costs about twice as much.', 'normal', { light: 'Light', normal: 'Normal', deep: 'Deep' }),
   day_budget: num('AI budget a day', 'The desk stops for the day when it is spent.', 4, 0.5, 8, 0.5, '$'),
