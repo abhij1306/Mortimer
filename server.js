@@ -49,7 +49,7 @@ const bare = ({ note, heard, examined, ...c }) => c;
 async function view(owner) {
   const s = desk.state, st = s.settings, last = market_as_of(), money = await purse.read();
   const crew = [...ROSTER, ...st.custom.map(({ id, name, job, does }) => ({ id, name, job, does, custom: true }))].map((c) => ({ ...c, off: st.crew_off.includes(c.id) || (c.id === 'options' && !st.options), can_switch: !!CREW[c.id] || !!c.custom }));
-  const common = { owner, next_shift: alarm.fault ? null : next(st), alarm_fault: owner ? alarm.fault : null, status: desk.status(), docket: docket(s), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tools: desk.book.tools, coins: s.coins ?? [], tries: desk.book.tries, book: bookNow(), record: s.record ?? null, past: s.past?.value ?? null, option_board: s.option_board?.value ?? null, door: st.visitor_budget && desk.client !== undefined ? left(money, st) : 0, lines: s.lines ?? null, shows: s.shows ?? {}, pulls: s.pulls ?? { no: 0, nah: 0, maybe: 0 } };
+  const common = { owner, next_shift: alarm.fault ? null : next(st), alarm_fault: owner ? alarm.fault : null, status: desk.status(), docket: docket(s), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tools: desk.book.tools, coins: s.coins ?? [], tries: desk.book.tries, book: bookNow(), record: s.record ?? null, past: s.past?.value ?? null, option_board: s.option_board?.value ?? null, door: st.visitor_budget ? left(money, st) : null, lines: s.lines ?? null, shows: s.shows ?? {}, pulls: s.pulls ?? { no: 0, nah: 0, maybe: 0 } };
   if (owner) return { ...common, items: feed.items.map(thin), ready: !!desk.client, settings: st, calls: s.calls, hearings: s.hearings ?? [], guidance: s.guidance.filter((g) => !g.off), lessons: s.lessons.filter((l) => !l.off), pending: s.pending, spend: { day: money.day, all: money.usd, total: money.total } };
   const clean = scrubber(s), { account, mandate, day_budget, crew_orders, custom, ...limits } = st, { account: f1, mandate: f2, day_budget: f3, ...fields } = FIELDS;
   return { ...common, fields, crew: clean(crew), strategies: clean(common.strategies), tools: clean(common.tools), settings: { ...limits, crew_orders: {}, custom: [] }, calls: clean(s.calls.map(bare)), hearings: clean(s.hearings ?? []), guidance: [], lessons: clean(s.lessons.filter((l) => !l.off && !fromOwner(l, s))), pending: [], items: clean(feed.items.filter((x) => x.public).map(thin)) };
@@ -120,7 +120,9 @@ function walkAhead() {
   const s = desk.state, { risk_per_call, risk_total, crash_loss, per_coin, invested, open_calls, calls_per_shift, proof, hold_min, hold_max } = s.settings, limits = { risk_per_call, risk_total, crash_loss, per_coin, invested, open_calls, calls_per_shift, proof, hold_min, hold_max }, key = JSON.stringify([market_as_of(), limits, METHOD]); if (walking || desk.busy || !desk.book.asOf || s.past?.key === key) return;
   walking = true; (desk.book.stale ? desk.regrade() : Promise.resolve()).then(() => market.call('walk', { settings: s.settings })).then(async (value) => { s.past = { key, value }; await desk.keep(); feed.tell({ refresh: true }); }, (e) => console.error('Walk:', e.message)).finally(() => { walking = false; });
 }
-const fights = { day: '', by: new Map() }, asked = new Set(), SALT = randomBytes(16);
+const asked = new Set(), SALT = createHmac('sha256', PASS).update('visitors').digest(); // the same after a restart, so today's counts still hold
+/** The address the network saw, which a visitor can't make up. Homes with IPv6 share the first half of it. */
+const from = (req) => { const ip = String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress).trim(); return ip.includes(':') && !ip.startsWith('::ffff:') ? ip.split(':').slice(0, 4).join(':') : ip; };
 const charts = new Map();
 const OPEN = {
   view: (_, owner) => { digAhead(); walkAhead(); betAhead(); return view(owner); },
@@ -138,7 +140,9 @@ const OPEN = {
   /** His crew argues over a visitor's trade, live. The only thing here that costs AI money, so it has its own small daily pot and a limit for each person. */
   async fight(a, owner, who) {
     const coin = String(a.coin ?? '').toUpperCase(), hold = Math.round(+a.hold), stop = Math.round(+a.stop); if (!(desk.state.coins ?? []).some(([c]) => c === coin)) throw bad('His crew only argues over the 40 most traded coins'); if (!(hold >= 2 && hold <= 180 && stop >= 3 && stop <= 50)) throw bad('Hold it 2 to 180 days, and get out 3 to 50% lower');
-    if (fights.day !== today()) Object.assign(fights, { day: today(), by: new Map() }); const n = fights.by.get(who) ?? 0; if (!owner && n >= 3) throw bad('Three fights a day is enough for anyone. Come back tomorrow', 429); await mind(); let r; try { r = await desk.fight({ coin, hold, stop }, owner); } catch (e) { throw bad(e.message, 429); } if (!r.again) fights.by.set(who, n + 1); return r;
+    // Counted before anything is awaited, so a burst from one person can't slip past, and kept on disk, so a restart doesn't forget it.
+    const d = desk.state.door?.day === today() ? desk.state.door : (desk.state.door = { day: today(), by: {} }), n = d.by[who] ?? 0; if (!owner && n >= 3) throw bad('Three fights a day is enough for anyone. Go outside.', 429); if (!owner) d.by[who] = n + 1; const undo = () => { if (!owner) d.by[who]--; };
+    let r; try { await mind(); r = await desk.fight({ coin, hold, stop }, owner); } catch (e) { undo(); throw bad(e.message, 429); } if (r.again) undo(); await desk.keep(); return r;
   },
   /** One change at a time to a rule somebody made up, chosen on the years before 2025 and shown by the time since. */
   async mend({ rule: given }) {
@@ -189,7 +193,7 @@ createServer(async (req, res) => {
       if (name === 'enter') { if (!enter(b.code)) return send(401, { error: 'That is not the code' }); return send(200, { ok: true }, { 'set-cookie': `desk=${PASS}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000${req.headers['x-forwarded-proto'] === 'https' || process.env.SECURE ? '; Secure' : ''}` }); }
       if (name === 'leave') return send(200, {}, { 'set-cookie': 'desk=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0' });
       const mine = Object.hasOwn(OWNER, name); if (!mine && !Object.hasOwn(OPEN, name)) return send(404, { error: 'Not found' }); const owner = isOwner(req); if (mine && !owner) return send(401, { error: 'Only the owner can do that' });
-      try { return send(200, await (mine ? OWNER : OPEN)[name](b, owner, createHmac('sha256', SALT).update(String(req.headers['fly-client-ip'] ?? req.headers['x-forwarded-for'] ?? req.socket.remoteAddress).split(',')[0]).digest('hex').slice(0, 16))); } catch (e) { if (e instanceof TypeError || e instanceof RangeError) throw e; return send(e.http ?? 400, { error: e.message }); }
+      try { return send(200, await (mine ? OWNER : OPEN)[name](b, owner, createHmac('sha256', SALT).update(from(req)).digest('hex').slice(0, 16))); } catch (e) { if (e instanceof TypeError || e instanceof RangeError) throw e; return send(e.http ?? 400, { error: e.message }); }
     }
     if (p === '/robots.txt') { res.writeHead(200, { ...head, 'content-type': 'text/plain' }); return res.end('User-agent: *\nDisallow: /api/\n'); }
     const f = p === '/' ? 'index.html' : p.slice(1); if (!FILES.has(f)) return send(404, { error: 'Not found' }); const b = await readFile(new URL(`public/${f}`, import.meta.url)); res.writeHead(200, { ...head, 'content-type': TYPES[extname(f)], ...(f.startsWith('fonts/') ? { 'cache-control': 'public, max-age=31536000, immutable' } : {}) }); res.end(b);

@@ -2,7 +2,7 @@
 // Offers and rules are worked out by code on past prices, so they cost nothing. The fight is real agents at work, shown as it happens.
 import { describe } from './feed.js';
 import { esc, num, pct, post } from './dom.js';
-import { stage as S } from './show.js';
+import { poster, stage as S, tales } from './show.js';
 import { ruling, sayRule } from './rule.js';
 import { hint } from './terms.js';
 const $ = (s, el = document) => el.querySelector(s), start = () => { const m = S.take(); S.busy(true); S.top(); return m; }, fault = (m, head, e) => { if (S.mine(m)) { S.act('fault', `<p class="huge">${head}</p><p class="under">${esc(e.message)}</p>`); S.busy(false); } };
@@ -50,7 +50,7 @@ export async function mend() {
 export const live = { talk: null, had: new Set(), beats: [] };
 /** Asks for a real argument and opens the ring, where the lines appear as the agents say them. */
 export async function brawl(go) {
-  const m = start(); if (!S.act('hear', '<p class="huge">Wake them up.</p><p class="under">Three or four of his agents look into your trade with live tools. About a minute.</p>')) return; let r; try { r = await post('fight', S.ui.dig); } catch (e) { return fault(m, 'Not now.', e); } S.busy(false); if (!S.mine(m)) return;
+  const m = start(); if (!S.act('hear', '<p class="huge">Wake them up.</p><p class="under">Three or four of his agents look into your trade with live tools. About a minute.</p>')) return; let r; try { r = await post('fight', S.ui.dig); } catch (e) { fault(m, 'Not now.', e); const t = tales()[0]; if (t && S.mine(m)) document.querySelector('.now.fault')?.insertAdjacentHTML('beforeend', `<p class="under">Here is one they had earlier.</p><div class="bills">${poster(t)}</div>`); return; } S.busy(false); if (!S.mine(m)) return;
   S.ui.watch = r.talk; live.talk = r.again ? null : r.talk; live.had.clear(); live.beats = []; document.getElementById('page').html = ''; go('watch', true);
 }
 /** Lines said so far, in the order they were finished, and who is at work right now. */

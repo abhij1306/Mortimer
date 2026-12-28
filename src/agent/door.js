@@ -19,8 +19,14 @@ export const DOORMEN = {
   options: { tools: ['option_volatility'], as: 'You are Geiger. You read fear in Bitcoin option prices. Twitchy, exact.', does: 'reads how big a move Bitcoin traders are paying to be protected from. Only useful for Bitcoin' },
   risk: { tools: ['graveyard'], as: 'You are Warden. You attack whatever the others liked best about this trade. Cold, short, final.', does: 'attacks the best argument the others made. Send Warden last, alone' },
 };
-const TYPICAL = 0.12; // dollars; an argument only starts if this much of the visitors' money is left
-export const left = (money, st) => Math.max(0, Math.floor((Math.min(st.visitor_budget - (money.door ?? 0), st.day_budget - money.day, money.total - money.usd)) / TYPICAL + 1e-9));
+/** Dollars set aside before an argument starts, and the most one may use before it is stopped. A fight that breaks is charged the whole share. */
+export const SHARE = 0.12, MOST = 0.25;
+export const left = (money, st) => Math.max(0, Math.floor((Math.min(st.visitor_budget - (money.door ?? 0), st.day_budget - money.day, money.total - money.usd)) / SHARE + 1e-9));
+
+/** A purse for one visitor's fight: the real money is counted as always, and the fight stops when it costs too much. */
+export function pocket(purse) {
+  const p = { spent: 0, async check(perDay) { if (p.spent >= MOST) throw Object.assign(new Error('This fight has cost enough.'), { code: 'budget' }); await purse.check(perDay); }, add(usd) { p.spent += usd; return purse.add(usd); } }; return p;
+}
 
 /** One of the crew does its short piece of work and files one line. */
 async function doorman(desk, job, who, ask) {

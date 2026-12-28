@@ -32,6 +32,16 @@ You can switch any specialist off, give it its own orders, or hire a new one by 
 
 Anyone can open the page, name a coin, a holding time and a way out, and see every past trade that looked the same on its first day, drawn until it ended: how many lost money, how fast, and which of them were FTX's or Terra's token. "The same" means four plain facts: which side of its 200-day average the coin is on, how far it has fallen from its high, how much it moves in a day, and which side of its own average Bitcoin is on. This runs on prices alone, with no AI, so visitors can't spend the owner's money. The crew uses the same instrument before it argues for a call.
 
+After a no, ask what it would do instead (`src/offer.js`). It tries five other ideas on the same past prices: better terms, another coin, the same coin later, a Bitcoin option position with a known largest loss, and doing nothing. The ones that failed since 2025 are crossed out in front of you.
+
+## Bring it your own rule
+
+Type a rule in plain words, such as "Buy any coin that falls three days in a row, sell after two weeks". It says the rule back, tests it on every coin that was ever in the top 40, costs included, and counts how many rules you have tried, because every try makes luck more likely. Then it can try to repair the rule (`src/mend.js`), one change at a time, choosing only on prices before 2025. The years after decide whether the repair was real. Most are not.
+
+## Let its agents fight over your trade
+
+The owner can set aside a little AI money for visitors, off by default. A visitor's trade is then argued over live by several agents with real tools (`src/agent/door.js`), and ends in a ruling. The visitor supplies a coin and two numbers and no words. The money is set aside on disk before a fight starts, so a crowd can't go past the limit.
+
 ## It builds its own instruments
 
 When the ready-made measures can't say what an agent means, it writes a small function of its own. The Sprite runs that code over every day of every coin since 2017, about 600,000 times, and hands back how its values spread. Then the idea has to survive the same tests as any other. The code, its author and its results are on the page under What works.

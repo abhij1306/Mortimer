@@ -20,8 +20,13 @@ export class Purse {
     const s = await this.read(); const stop = (m) => { throw Object.assign(new Error(m), { code: 'budget' }); };
     if (s.usd >= this.total) stop(`The desk has used its whole AI budget of $${this.total}.`); if (s.day >= perDay) stop(`The desk has used today's AI budget of $${perDay}. It opens again at midnight, or you can raise the daily budget in Settings.`);
   }
-  /** `pot` marks money spent for visitors, which has its own limit inside the day's. */
-  add(usd, pot = null) {
-    return (this.line = this.line.catch(() => {}).then(async () => { const { day, day_calls, door, total, ...s } = await this.read(), d = s.days[today()]; s.usd += usd; s.calls++; d.usd += usd; d.calls++; if (pot === 'door') d.door = (d.door ?? 0) + usd; await mkdir(dirname(this.file), { recursive: true }); await writeFile(`${this.file}.new`, JSON.stringify(s)); await rename(`${this.file}.new`, this.file); }));
+  /** One change to the file at a time, however many ask at once. */
+  change(f) {
+    return (this.line = this.line.catch(() => {}).then(async () => { const { day, day_calls, door, total, ...s } = await this.read(), out = f(s, s.days[today()]); await mkdir(dirname(this.file), { recursive: true }); await writeFile(`${this.file}.new`, JSON.stringify(s)); await rename(`${this.file}.new`, this.file); return out; }));
   }
+  add(usd) { return this.change((s, d) => { s.usd += usd; s.calls++; d.usd += usd; d.calls++; }); }
+  /** Sets money aside for one visitor's fight before it starts, in the file, so neither a crowd nor a crash can go past the visitors' limit. True when there was enough. */
+  reserve(usd, { door, day }) { return this.change((s, d) => { const taken = d.door ?? 0; if (taken + usd > door + 1e-9 || d.usd + usd > day || s.usd + usd > this.total) return false; d.door = taken + usd; return true; }); }
+  /** Puts back what a finished fight did not use, or adds what it used on top. */
+  settle(usd) { return this.change((s, d) => { d.door = Math.max(0, (d.door ?? 0) + usd); }); }
 }
