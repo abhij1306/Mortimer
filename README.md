@@ -52,7 +52,7 @@ Set `PRICE_LIBRARY` to a folder with your own `own.json` and `own.bin` (the layo
 It uses these Sprites connectors, so no key is ever on the Sprite:
 
 - **Gemini** is the agents' mind. The free models have small daily limits, so when one is used up the next takes over.
-- **Tavily** is the news search. Without it the news report says it can't search, and no share can be proposed.
+- **Exa** is the news search. Without it the news report says it can't search, and no share can be proposed.
 - **Pinecone** is the long memory.
 
 A Sprite automation can run `node scripts/morning.js` before the market opens. It wakes the Sprite, holds the meeting and lets it sleep again.

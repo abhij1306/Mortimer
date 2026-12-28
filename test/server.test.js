@@ -7,7 +7,7 @@ test('a used-up free model hands over to the next, and none left means no answer
   await assert.rejects(gemini({ base: 'x', models: ['a'], call, pause: async () => {} }).ask([{ role: 'user', content: 'hi' }]), /used up/); assert.deepEqual(limitOf('PerMinute "retryDelay": "12s"'), { daily: false, ms: 13_000 });
 });
 test('news search hands the model only what was found, and lists those pages as the sources', async () => {
-  let prompt; const call = async (u, b) => (u.endsWith('/search') ? { results: [{ title: 'T', url: 'https://n.example/1', content: 'c' }] } : (prompt = b.contents[0].parts[0].text, says('{"report":"r"}'))), r = await gemini({ base: 'x', news: 'y', models: ['a'], call }).search('find', ['one', 'two']);
+  let prompt; const call = async (u, b) => (u.endsWith('/search') ? { results: [{ title: 'T', url: 'https://n.example/1', highlights: ['c'] }] } : (prompt = b.contents[0].parts[0].text, says('{"report":"r"}'))), r = await gemini({ base: 'x', news: 'y', models: ['a'], call }).search('find', ['one', 'two']);
   assert.deepEqual(r.sources, [{ url: 'https://n.example/1' }]); assert.ok(prompt.includes('n.example/1'));
 });
 test('the desk saves what the owner does, uses its own copy of a plan, and refuses other sites', async () => {
