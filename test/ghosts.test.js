@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict'; import { test } from 'node:test';
+import { lookalikes, ofRule } from '../src/ghosts.js'; import { bars, dayN, market } from './kit.js';
+const whole = () => { const m = market(900); m.known = (s) => { if (!m.data[s]) throw new Error('unknown'); return s; }; return m; };
+
+test('the graveyard counts every past trade, and its parts add up', () => {
+  const r = lookalikes(whole(), { coin: 'ETH', stop: 10, hold: 14 }); assert.ok(r.past >= 5); assert.equal(Object.values(r.stops_by_day).reduce((a, x) => a + x, 0), r.stopped); assert.equal(r.won_pct, Math.round((100 * r.won) / r.past)); assert.ok(r.paths.length <= r.past);
+  for (const p of r.paths) { assert.equal(p.p[0], 0); assert.ok(p.p.length <= 15); assert.ok(p.d < r.as_of); assert.ok(Math.abs(p.p.at(-1) - 1 - p.n) < 0.11, 'costs are the gap between the last price and the result'); }
+});
+test('a day is described only by prices up to that day', () => { const m = whole(), a = lookalikes(m, { coin: 'ETH', stop: 10, hold: 14 }).looks_like, n = whole(); n.data.ETH.push({ ...n.data.ETH.at(-1), d: dayN(900), c: 1, l: 1 }); n.data.BTC.push({ ...n.data.BTC.at(-1), d: dayN(900) }); lookalikes(n, { coin: 'BTC', stop: 10, hold: 14 }); lookalikes(m, { coin: 'BTC', stop: 10, hold: 14 }); assert.deepEqual(n.looks.ETH[899], m.looks.ETH[899]); assert.equal(a.length + 0 <= 4, true); });
+test('a coin that collapsed and vanished is counted among the dead', () => { const m = whole(), b = bars(600, { seed: 1.1, wave: 0.03 }); for (let i = 580; i < 600; i++) { const c = b[i - 1].c * 0.6; b[i] = { ...b[i], o: b[i - 1].c, h: b[i - 1].c, c, l: c }; } m.data.LUNA = b; m.names.LUNA = 'Terra'; const r = lookalikes(m, { coin: 'ETH', stop: 10, hold: 30 }); assert.equal(r.dead[0].name, 'Terra'); assert.equal(r.dead[0].gone, true); assert.ok(r.dead[0].fell_pct <= -99); assert.equal(r.collapsed, 1); });
+test('impossible trades are refused, and a rule shows its own past', () => { const m = whole(); assert.throws(() => lookalikes(m, { coin: 'ETH', stop: 1, hold: 30 }), /3 to 50/); assert.throws(() => lookalikes(m, { coin: 'ETH', stop: 10, hold: 999 }), /2 to 180/); const r = ofRule(m, { rule: { conditions: [{ measure: 'close_vs_avg', n: 50, op: '>', value: 0 }], stop_pct: 10, target_pct: 20, hold_days: 20 } }); assert.ok(r.past > 5); assert.equal(r.target, 20); });

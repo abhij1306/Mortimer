@@ -22,6 +22,10 @@ You talk to Mortimer. It sends a crew of specialists to work, reads their report
 
 You can switch any specialist off, give it its own orders, or hire a new one by describing it.
 
+## Bring it a trade
+
+Anyone can open the page, name a coin, a holding time and a way out, and see every past trade that looked the same on its first day, drawn until it ended: how many lost money, how fast, and which of them were FTX's or Terra's token. "The same" means four plain facts: which side of its 200-day average the coin is on, how far it has fallen from its high, how much it moves in a day, and which side of its own average Bitcoin is on. This runs on prices alone, with no AI, so visitors can't spend the owner's money. The crew uses the same instrument before it argues for a call.
+
 ## What the agents decide, and what they can't
 
 Claude chooses every question, test and proposal, and decides who works on what. Nothing is scripted. If it can't be reached, the work stops and says so.

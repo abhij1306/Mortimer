@@ -5,6 +5,7 @@ import { refresh, toBars, today as listToday } from './coins.js';
 import { candle, dayOf, list as archive, numOf, pool, positioning, put, rows } from './data/binance.js';
 import { refreshChain } from './data/chain.js';
 import { refreshVol } from './data/vol.js';
+import { lookalikes, ofRule } from './ghosts.js';
 import { MEASURES, chart, readRule, sig, testRule, together, trade } from './lab.js';
 import { STRUCTURES, pastOdds, price, termAt, testStructure } from './options.js';
 
@@ -49,7 +50,7 @@ export class Market {
       await attempt('chain', async () => { await refreshChain(extra.chain, Object.keys(this.data)); await this.write('chain', extra.chain); });
       await attempt('options', async () => { await refreshVol(this.vol); await this.write('vol', this.vol); });
     }
-    attach(this.data, extra); this.faults = faults; return this.status();
+    attach(this.data, extra); this.looks = null; this.faults = faults; return this.status();
   }
   async newest(lib, coins, upto, main, path, read) {
     const jobs = []; for (const s of coins) { const k = lib.coins[s]; if (!k) continue; const end = k.from + k[main].length - 1; for (let d = Math.max(end + 1, upto - 45); d <= upto; d++) jobs.push([s, d]); }
@@ -61,7 +62,7 @@ export class Market {
     await pool(coins.filter((s) => lib.coins[s] && lib.coins[s].from + lib.coins[s].f.length <= first), 12, async (s) => { const r = await rows(`futures/um/monthly/fundingRate/${s}USDT/${s}USDT-fundingRate-${month}.zip`), sum = {}; for (const x of r ?? []) { const d = Math.floor(+x[0] / 86_400_000); sum[d] = (sum[d] ?? 0) + +x[2]; } for (const [d, x] of Object.entries(sum)) put(lib.coins[s], +d, { f: +(x * 100).toFixed(5) }); });
   }
   newestOf(f) { const b = this.data.BTC; for (let i = b.length - 1; i >= 0; i--) if (b[i][f] != null) return b[i].d; return null; }
-  status() { const v = Object.keys(this.vol.days).sort(); return { as_of: this.asOf, coins_today: this.now.length, coins_ever: Object.keys(this.data).length, newest: { prices: this.asOf, candles: this.newestOf('h'), funding: this.newestOf('f'), futures_positions: this.newestOf('oi'), blockchain: this.newestOf('mv'), option_volatility: last(v) }, faults: this.faults ?? {} }; }
+  status() { const v = Object.keys(this.vol.days).sort(); return { as_of: this.asOf, coins_today: this.now.length, coins: this.now.map((s) => [s, this.names[s] ?? s]), coins_ever: Object.keys(this.data).length, newest: { prices: this.asOf, candles: this.newestOf('h'), funding: this.newestOf('f'), futures_positions: this.newestOf('oi'), blockchain: this.newestOf('mv'), option_volatility: last(v) }, faults: this.faults ?? {} }; }
 
   known(s) { const x = String(s ?? '').toUpperCase(); if (!this.now.includes(x)) throw new Error(`${x || 'That'} is not one of the ${this.now.length} coins the desk follows today`); return x; }
   value(sym, measure, n) { const m = MEASURES[measure]?.[1], b = this.data[sym]; if (!m) throw new Error(`I can't measure "${measure}" on its own`); return round(m(b, b.length - 1, n)); }
@@ -86,6 +87,9 @@ export class Market {
     const sum = (k) => { const v = rowsOut.map((r) => r[k]?.against_bitcoin_pct).filter(Number.isFinite); return v.length ? { events: v.length, average_against_bitcoin_pct: round(v.reduce((a, x) => a + x, 0) / v.length, 1), beat_bitcoin: v.filter((x) => x > 0).length } : null; };
     return { note: 'Measured from the close before the event. A handful of events proves little.', summary: { after_1_day: sum('after_1_day'), after_7_days: sum('after_7_days'), after_30_days: sum('after_30_days') }, events: rowsOut };
   }
+
+  /** What became of past trades that looked the same on their first day. */
+  ghosts(a) { return a.rule ? ofRule(this, a) : lookalikes(this, a); }
 
   // ---- options ----
   surface() { const days = Object.keys(this.vol.days).filter((d) => !this.vol.days[d].index).sort(), d = last(days); if (!d) throw new Error('There is no option volatility on this machine'); if (numOf(this.asOf) - numOf(d) > 4) throw new Error(`The newest option volatility is from ${d}, too old to use`); return [d, this.vol.days[d]]; }

@@ -18,7 +18,7 @@ export function validate(schema, v, at = 'input') {
 
 function explain(e) {
   if (e instanceof Stopped || e.code === 'budget') return e; const m = String(e.message ?? e);
-  if (/spend|billing|credit balance|usage limit/i.test(m)) return new Stopped('The Claude account has run out of credit or reached its own spending limit.', 'cap');
+  if (/spend|billing|credit balance|usage limit/i.test(m)) { const back = /regain access on (\d{4}-\d\d-\d\d) at (\d\d:\d\d) UTC/.exec(m); return Object.assign(new Stopped(`The Claude account behind this desk has reached its own spending limit, so nobody here can think${back ? ` until ${back[1]}, ${back[2]} UTC` : ''}. The prices, the tests and the graveyard still work.`, 'cap'), { until: back ? `${back[1]}T${back[2]}:00Z` : null }); }
   if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return new Stopped('Claude refused the connection. Check the Anthropic connector on Fly.io.');
   if (e instanceof Anthropic.RateLimitError) return new Stopped('Claude is at its limit for this account right now. Try again in a few minutes.');
   console.error('Claude:', m.slice(0, 500)); return new Stopped('Claude could not answer. The reason is in the log.');

@@ -80,7 +80,7 @@ const tail = (t) => { const x = 1 / (1 + 0.2316419 * Math.abs(t)), p = 0.3989423
  * Tests a rule on every coin given. Each trade is compared with buying any of the most traded coins on the same day with the same exits,
  * so a rising market can't pass for skill. `tries` is how many rules were tested before this one tonight; the bar rises with it.
  */
-export function testRule(data, given, tries = 1) {
+export function testRule(data, given, tries = 1, all = false) {
   const rule = readRule(given), vals = rule.conditions.map((c) => series(data, c)), trades = [], base = {}, now = [];
   const lastDay = Object.values(data).reduce((a, b) => (b.at(-1).d > a ? b.at(-1).d : a), ''), hit = (s, i) => data[s][i].m !== false && rule.conditions.every((c, k) => { const v = vals[k][s][i]; return Number.isFinite(v) && OPS[c.op](v, c.value); });
   const warm = Math.max(...rule.conditions.map((c) => c.n)), fits = Object.keys(data).filter((s) => vals.every((v) => v[s].some(Number.isFinite))), few = fits.length < 10, own = {};
@@ -88,13 +88,13 @@ export function testRule(data, given, tries = 1) {
   for (const s of fits) {
     const b = data[s], can = (i) => vals.every((v) => Number.isFinite(v[s][i]));
     for (let i = warm; i < b.length - 1; i++) { if (b[i].m === false || !can(i)) continue; const t = trade(b, i, rule, lastDay); if (t) (own[`${s}${b[i].d.slice(0, 4)}`] ??= []).push(t.net); if (t) for (const k of [b[i].d, b[i].d.slice(0, 7)]) (base[k] ??= []).push(t.net); }
-    for (let i = warm; i < b.length - 1; i++) if (hit(s, i)) { const t = trade(b, i, rule, lastDay); if (!t) break; trades.push({ s, d: b[i].d, ...t }); i = t.out; }
+    for (let i = warm; i < b.length - 1; i++) if (hit(s, i)) { const t = trade(b, i, rule, lastDay); if (!t) break; trades.push({ s, i, d: b[i].d, ...t }); i = t.out; }
     if (b.at(-1).d === lastDay && hit(s, b.length - 1)) now.push(s);
   }
   // Ordinary buying means any of the coins bought the same day. Comparing with the whole month would credit a rule that buys after falls for the market's own bounce.
   // With few coins, it means the same coin bought on any day of the same year.
   const avgOf = {}, ordinary = (t) => { const d = t.d, k = few ? `${t.s}${d.slice(0, 4)}` : d; return (avgOf[k] ??= mean(few ? own[k] : base[d]?.length >= 10 ? base[d] : base[d.slice(0, 7)])); };
-  const usable = trades.filter((t) => base[t.d.slice(0, 7)]), out = { rule, coins: fits.length, compared_with: few ? 'the same coins bought on any day of the same year' : 'the same coins bought on the same days', trades: usable.length, tries, matches_now: now };
+  const usable = trades.filter((t) => base[t.d.slice(0, 7)]), out = { rule, coins: fits.length, compared_with: few ? 'the same coins bought on any day of the same year' : 'the same coins bought on the same days', trades: usable.length, tries, matches_now: now, ...(all ? { all: usable } : {}) };
   if (usable.length < 5) return { ...out, grade: 'too few', why: `Only ${usable.length} past trades. That proves nothing.` };
   usable.sort((a, b) => (a.d < b.d ? -1 : 1)); const months = {}, span = Math.max(1, Math.ceil(rule.hold_days / 30)); // trades held over the same weeks count as one piece of evidence
   for (const t of usable) { t.edge = t.net - ordinary(t); const m = Math.floor((+t.d.slice(0, 4) * 12 + +t.d.slice(5, 7) - 1) / span); months[m] = (months[m] ?? 0) + t.edge; }

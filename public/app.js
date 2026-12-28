@@ -2,11 +2,12 @@
 import { candles, line, watchCharts } from './charts.js';
 import { $, clock, day, esc, post, price } from './dom.js';
 import { wake } from './eye.js';
+import { dead, grave } from './grave.js';
 import { callCard, describe, evidence, item } from './feed.js';
 import { blank, calls, settings, side, strategies } from './views.js';
 
-let st = null, view = 'talk', source = null, seeing = null, sticky = true; const open = new Set(), ui = { rule: blank(), result: null }, bars = new Map(), eye = wake($('eye')), BLADES = ['regime', 'technical', 'options', 'news', 'positioning', 'onchain', 'risk', 'review'];
-const VIEWS = [['talk', 'Desk'], ['book', 'Book'], ['calls', 'Calls'], ['strategies', 'Strategies'], ['settings', 'Settings']], SUGGEST = [['Run today’s shift', null], ['What would ruin me fastest right now?'], ['Are Bitcoin options too dear today?'], ['Find me one calm coin, or tell me there is none']];
+let st = null, view = 'talk', source = null, seeing = null, sticky = true; const open = new Set(), ui = { rule: blank(), result: null, dig: { coin: 'SOL', hold: 30, stop: 15 }, dug: null }, bars = new Map(), eye = wake($('eye')), BLADES = ['regime', 'technical', 'options', 'news', 'positioning', 'onchain', 'risk', 'review'];
+const VIEWS = [['grave', 'Graveyard'], ['talk', 'Desk'], ['book', 'Book'], ['calls', 'Calls'], ['strategies', 'Strategies'], ['settings', 'Settings']], SUGGEST = [['Run today’s shift', null], ['What would ruin me fastest right now?'], ['Are Bitcoin options too dear today?'], ['Find me one calm coin, or tell me there is none']];
 const toast = (t) => { const x = $('toast'); x.textContent = t; x.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => x.classList.remove('on'), 5000); };
 const attempt = async (f) => { try { return await f(); } catch (e) { toast(e.message); } };
 
@@ -41,14 +42,14 @@ function crew() {
   $('crew').innerHTML = st.crew.map((c) => { const x = by[c.id], on = c.id === 'lead' ? lead || st.status.busy : !!x, s = x?.steps?.findLast((q) => q.state === 'working'); return `<li class="${on ? 'on' : ''} ${c.off ? 'off' : ''}" title="${esc(c.does)}"><i class="lamp"></i><b>${esc(c.name)}</b><span>${c.off ? 'Switched off' : x ? esc(s ? describe(s, st) : 'Working') : esc(c.job)}</span></li>`; }).join('');
   const own = Object.keys(by).filter((k) => !BLADES.includes(k)).length; eye.set({ seg: BLADES.map((k, i) => (by[k] ? 1 : i === 7 && own ? 0.6 : 0)), open: st.status.busy ? 1 : 0, heat: st.status.busy ? 1 : 0, big: empty() ? 1 : 0 });
 }
-const empty = () => !st.items.length;
+const empty = () => !st.items.length && view === 'talk';
 function chrome() {
   const due = st.calls.filter((c) => c.answer === null && c.status === 'waiting').length, tab = ([k, t]) => `<button data-go="${k}" class="${view === k ? 'on' : ''}" ${view === k ? 'aria-current="page"' : ''}>${t}${k === 'calls' && due ? `<em>${due}</em>` : ''}</button>`;
   $('nav').innerHTML = VIEWS.filter((v) => v[0] !== 'book').map(tab).join(''); $('tabs').innerHTML = VIEWS.map(tab).join(''); $('desk').dataset.view = view; $('desk').classList.toggle('empty', empty()); $('desk').classList.toggle('busy', st.status.busy);
   $('say').innerHTML = empty() ? `<h1>The humans left.<br>The market didn’t.</h1><p>I am Mortimer. I keep a crew that reads charts, options, news, futures and blockchains, and I bring you what survives their arguments. You decide.</p>` : `<b>Mortimer</b><span>${st.status.busy ? (st.status.shift ? 'Holding the daily shift' : 'At work') : st.as_of ? `Idle. Knows prices up to ${day(st.as_of)}` : 'Idle'}</span>`;
-  $('foot').innerHTML = st.owner ? `<p>AI today $${st.spend.day.toFixed(2)} of $${st.settings.day_budget}</p>` : '<p>You are watching someone else’s desk. Look all you like. You can test a rule. You can’t give orders.</p>';
+  $('foot').innerHTML = st.owner ? `<p>AI today $${st.spend.day.toFixed(2)} of $${st.settings.day_budget}</p>` : '<p>You are a visitor on someone else’s desk. Dig, read, test a rule. Only the owner gives orders.</p>';
   const box = $('ask'), was = $('words')?.value ?? '', focus = document.activeElement?.id === 'words';
-  const html = st.owner ? `${empty() || (!st.status.busy && st.items.length < 3) ? `<div class="suggest">${SUGGEST.map(([t, v], i) => `<button type="button" ${i === 0 ? 'data-shift' : `data-say="${esc(t)}"`}>${esc(t)}</button>`).join('')}</div>` : ''}<div class="box"><textarea id="words" rows="1" maxlength="4000" placeholder="${st.ready ? 'Speak.' : 'There is no Claude connector on this machine yet.'}" aria-label="Message Mortimer" ${st.ready ? '' : 'disabled'}></textarea>${st.status.busy ? '<button type="button" class="stop" data-do="stop">Stop</button>' : ''}<button class="send">Send</button></div>` : '<p class="watching">Only the owner gives orders here. <button type="button" class="plain" data-go="strategies">Test a rule on real prices</button></p>';
+  const html = st.owner ? `${empty() || (!st.status.busy && st.items.length < 3) ? `<div class="suggest">${SUGGEST.map(([t, v], i) => `<button type="button" ${i === 0 ? 'data-shift' : `data-say="${esc(t)}"`}>${esc(t)}</button>`).join('')}</div>` : ''}<div class="box"><textarea id="words" rows="1" maxlength="4000" placeholder="${st.ready ? 'Speak.' : 'There is no Claude connector on this machine yet.'}" aria-label="Message Mortimer" ${st.ready ? '' : 'disabled'}></textarea>${st.status.busy ? '<button type="button" class="stop" data-do="stop">Stop</button>' : ''}<button class="send">Send</button></div>` : '<p class="watching">Only the owner gives orders here. <button type="button" class="plain" data-go="grave">Bring Mortimer a trade of your own</button></p>';
   if (box.html !== html) { box.html = html; box.innerHTML = html; if ($('words')) { $('words').value = was; if (focus) $('words').focus(); grow(); } } crew();
 }
 const grow = () => { const t = $('words'); if (!t) return; t.style.height = 'auto'; t.style.height = `${Math.min(180, t.scrollHeight)}px`; };
@@ -57,9 +58,13 @@ function pane() {
   if (seeing.call) { const c = st.calls.find((q) => q.id === seeing.call); if (!c) { seeing = null; return pane(); } title = c.title; html = `<article class="call">${callCard(c, st, { full: true })}</article>`; } else { const x = st.items.find((q) => q.id === seeing.item), s = x?.steps?.find((q) => q.id === seeing.step); if (!s) { seeing = null; return pane(); } title = describe(s, st); html = `<p class="mono">${esc(x.name ?? 'Mortimer')}, ${clock(x.at)}</p>${evidence(s, st)}`; }
   const full = `<button class="plain back" data-close>Back to the book</button><h2>${esc(title)}</h2>${html}`; if (el.html !== full || !el.querySelector('.back')) { el.html = full; el.innerHTML = full; plots(el); }
 }
-function page() { const f = { calls: () => calls(st), strategies: () => strategies(st, ui), settings: () => settings(st, ui), book: () => side(st) }[view]; const el = $('page'); if (!f) { el.innerHTML = ''; el.html = ''; return; } const h = f(); if (el.html === h) return; if (el.contains(document.activeElement) && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName) && view !== 'strategies') { el.stale = true; return; } el.html = h; el.innerHTML = h; plots(el); }
+function page() { const f = { calls: () => calls(st), strategies: () => strategies(st, ui), settings: () => settings(st, ui), book: () => side(st), grave: () => grave(st, ui) }[view]; const el = $('page'); if (!f) { el.innerHTML = ''; el.html = ''; return; } const h = f(); if (el.html === h) return; if (el.contains(document.activeElement) && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName) && !['strategies', 'grave'].includes(view)) { el.stale = true; return; } el.html = h; el.innerHTML = h; plots(el); if (view === 'grave') { const old = ui.played === ui.dug; dead($('pit'), ui.dug, old); if (!old && ui.dug) el.firstChild.classList.add('fresh'); ui.played = ui.dug; } }
+/** Digs up past trades. The address keeps the question, so a result can be passed on. */
+async function digUp(ask) {
+  const mine = (ui.asked = JSON.stringify(ask)); Object.assign(ui, { digging: true, hole: null, dug: null }); if (view !== 'grave') go('grave', true); else page(); try { const r = await post('dig', ask); if (ui.asked !== mine) return; ui.dug = { ...r, ref: ask.ref ?? null, call: ask.call ?? null }; if (!ask.ref) history.replaceState(null, '', `#${r.coin}-${r.hold}-${r.stop}`); } catch (x) { if (ui.asked !== mine) return; ui.hole = x.message; } ui.digging = false; page();
+}
 function render() { chrome(); const ids = new Set(st.items.map((x) => `i-${x.id}`)); for (const el of [...$('feed').children]) if (!ids.has(el.id)) el.remove(); for (const x of st.items) draw(x); pane(); page(); }
-function go(v) { view = v; seeing = null; $('desk').classList.remove('peek'); chrome(); page(); pane(); $('scroll').scrollTop = v === 'talk' ? $('scroll').scrollHeight : 0; sticky = true; }
+function go(v, quiet) { view = v; seeing = null; $('desk').classList.remove('peek'); chrome(); page(); pane(); $('scroll').scrollTop = v === 'talk' ? $('scroll').scrollHeight : 0; sticky = true; if (v === 'grave' && !quiet && !ui.dug && !ui.digging) digUp({ ...ui.dig }); }
 const see = (x) => { seeing = x; pane(); $('side').scrollTop = 0; $('desk').classList.add('peek'); };
 
 // ---- clicks ----
@@ -70,7 +75,7 @@ const DO = {
 };
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-  if (d.go) return go(d.go); if (d.close !== undefined) { seeing = null; $('desk').classList.remove('peek'); return pane(); } if (d.see) { const [i, s] = d.see.split('/'); return see({ item: i, step: s }); } if (d.call) return see({ call: d.call });
+  if (d.go) return go(d.go); if (d.ghosts) return digUp({ ref: d.ghosts, call: d.of }); if (d.crewask !== undefined) { const r = ui.dug; return send(() => post('say', { text: `I am thinking of buying ${r.name} (${r.coin}), holding it up to ${r.hold} days and getting out ${r.stop}% below. The graveyard shows ${r.won_pct}% of ${r.past} similar trades made money. Put the crew on it. Should I?` })); } if (d.close !== undefined) { seeing = null; $('desk').classList.remove('peek'); return pane(); } if (d.see) { const [i, s] = d.see.split('/'); return see({ item: i, step: s }); } if (d.call) return see({ call: d.call });
   if (d.open) { open.has(d.open) ? open.delete(d.open) : open.add(d.open); const was = sticky; sticky = false; draw(st.items.find((x) => x.id === d.open)); sticky = was && !open.has(d.open); return; }
   if (d.shift !== undefined) return send(() => post('shift')); if (d.say) return send(() => post('say', { text: d.say }));
   if (d.add !== undefined) { ui.rule.conditions.push({ measure: 'close_vs_avg', n: 200, op: '>', value: 0 }); return page(); } if (d.drop) { ui.rule.conditions.splice(+d.drop, 1); return page(); }
@@ -80,10 +85,11 @@ document.addEventListener('submit', async (e) => {
   e.preventDefault(); const f = e.target;
   if (f.id === 'ask') { const t = $('words')?.value.trim(); if (!t) return; $('words').value = ''; grow(); return send(() => post('say', { text: t })); }
   if (f.id === 'tester') { Object.assign(ui, { testing: true, fault: null, result: null }); page(); try { ui.result = await post('test', { rule: ui.rule }); } catch (x) { ui.fault = x.message; } ui.testing = false; return page(); }
+  if (f.id === 'dig') return digUp({ ...ui.dig });
   if (f.id === 'hire') { const d = new FormData(f), tools = d.getAll('tools'); return attempt(async () => { await post('hire', { name: d.get('name'), job: d.get('job'), orders: d.get('orders'), tools: tools.filter((t) => t !== 'web_search'), search: tools.includes('web_search') }); toast('Hired. Available from your next message.'); document.activeElement.blur(); await load(); }); }
   if (f.id === 'enter') return attempt(async () => { await post('enter', { code: new FormData(f).get('code').trim() }); document.activeElement.blur(); await load(); go('talk'); });
 });
-document.addEventListener('input', (e) => { const d = e.target.dataset; if (e.target.id === 'words') return grow(); if (e.target.type === 'range') { const f = st.fields[d.set]; e.target.nextElementSibling.textContent = `${f.unit === '$' ? '$' : ''}${e.target.value}${f.unit === '%' ? '%' : f.unit && f.unit !== '$' ? ` ${f.unit}` : ''}`; } if (d.k) { const v = ['measure', 'op'].includes(d.k) ? e.target.value : +e.target.value; if (d.c !== undefined) ui.rule.conditions[+d.c][d.k] = v; else ui.rule[d.k] = v; if (d.k === 'measure') page(); } });
+document.addEventListener('input', (e) => { const d = e.target.dataset; if (e.target.id === 'words') return grow(); if (e.target.type === 'range') { const f = st.fields[d.set]; e.target.nextElementSibling.textContent = `${f.unit === '$' ? '$' : ''}${e.target.value}${f.unit === '%' ? '%' : f.unit && f.unit !== '$' ? ` ${f.unit}` : ''}`; } if (d.dig) ui.dig[d.dig] = d.dig === 'coin' ? e.target.value : +e.target.value; if (d.k) { const v = ['measure', 'op'].includes(d.k) ? e.target.value : +e.target.value; if (d.c !== undefined) ui.rule.conditions[+d.c][d.k] = v; else ui.rule[d.k] = v; if (d.k === 'measure') page(); } });
 document.addEventListener('change', async (e) => {
   const t = e.target, d = t.dataset; if (!st?.owner) return; const save = async (f) => { try { await f(); toast('Saved'); } catch (x) { toast(x.message); } t.blur?.(); await attempt(load); };
   if (d.set) return save(() => post('setting', { key: d.set, value: t.type === 'checkbox' ? t.checked : t.value })); if (d.crew) return save(() => (d.crew === 'options' && t.checked && !st.settings.options ? post('setting', { key: 'options', value: true }) : post('crew', { id: d.crew, on: t.checked }))); if (d.orders) return save(() => post('crew', { id: d.orders, orders: t.value }));
@@ -95,6 +101,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) atte
 watchCharts();
 await attempt(async () => {
   const old = (() => { try { return localStorage.getItem('owner-code'); } catch { return null; } })(), given = /^#owner=(.+)$/.exec(location.hash)?.[1] ?? old; if (given) { history.replaceState(null, '', '/'); try { await post('enter', { code: decodeURIComponent(given) }); } catch { /* an old code just means a visitor's view */ } try { localStorage.removeItem('owner-code'); } catch { /* fine */ } }
-  await load(); go('talk'); listen();
+  const link = /^#([A-Za-z0-9]{1,12})-(\d{1,3})-(\d{1,2})$/.exec(location.hash); if (link) ui.dig = { coin: link[1].toUpperCase(), hold: +link[2], stop: +link[3] }; await load(); go(st.owner && !link ? 'talk' : 'grave'); listen();
 });
 void line; window.desk = { eye };

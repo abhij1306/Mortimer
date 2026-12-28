@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 /** Dollars per million tokens: read, written to cache, read from cache, answered. */
 const PRICES = { 'claude-opus-5-6': [4, 5, 0.2, 20], 'claude-sonnet-5-6': [2, 2.5, 0.1, 10], 'claude-haiku-5-5': [0.1, 0.125, 0.01, 0.5] }, SEARCH = 0.01;
 /** All the money this desk may ever use, unless the owner raises it here. */
-export const TOTAL = +(process.env.TOTAL_USD || 38);
+export const TOTAL = +(process.env.TOTAL_USD || 50);
 export function priceOf(u, model) {
   const big = model === 'claude-haiku-5-5' && (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) > 100_000 ? 5 : 1, p = PRICES[model] ?? PRICES['claude-opus-5-6'];
   return (big * ((u.input_tokens ?? 0) * p[0] + (u.cache_creation_input_tokens ?? 0) * p[1] + (u.cache_read_input_tokens ?? 0) * p[2] + (u.output_tokens ?? 0) * p[3])) / 1e6 + (u.server_tool_use?.web_search_requests ?? 0) * SEARCH;
