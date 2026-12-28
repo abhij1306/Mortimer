@@ -1,4 +1,4 @@
-// Dr. Chartwala's instruments: measurements on real prices, and an honest way to test an idea on past ones.
+// Dr. Fallout's instruments: measurements on real prices, and an honest way to test an idea on past ones.
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, round = (x, n = 2) => (Number.isFinite(x) ? Math.round(x * 10 ** n) / 10 ** n : null);
 export const sd = (a) => { const m = mean(a); return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / Math.max(1, a.length - 1)); };
 
@@ -26,7 +26,7 @@ export function readRule(rule) {
   const c = rule?.conditions; if (!Array.isArray(c) || !c.length || c.length > 5) throw new Error('A rule needs 1 to 5 conditions');
   const conditions = c.map((x) => { const n = Math.round(+x.n); if (!MEASURES[x.measure]) throw new Error(`I can't measure "${x.measure}". I can measure: ${Object.keys(MEASURES).join(', ')}`); if (!OPS[x.op]) throw new Error('op is ">" or "<"'); if (!(n >= 1 && n <= 250)) throw new Error('n is 1 to 250 days'); if (!Number.isFinite(+x.value)) throw new Error('value must be a number'); return { measure: x.measure, n, op: x.op, value: +x.value }; });
   const stop_pct = +rule.stop_pct, target_pct = +rule.target_pct, hold_days = Math.round(+rule.hold_days);
-  if (!(stop_pct >= 1.5 && stop_pct <= 12)) throw new Error('stop_pct is 1.5 to 12'); if (!(target_pct >= stop_pct && target_pct <= 60)) throw new Error('target_pct is at least stop_pct, and at most 60'); if (!(hold_days >= 2 && hold_days <= 90)) throw new Error('hold_days is 2 to 90');
+  if (!(stop_pct >= 1.5 && stop_pct <= 30)) throw new Error('stop_pct is 1.5 to 30'); if (!(target_pct >= stop_pct && target_pct <= 200)) throw new Error('target_pct is at least stop_pct, and at most 200'); if (!(hold_days >= 2 && hold_days <= 250)) throw new Error('hold_days is 2 to 250');
   return { conditions, stop_pct, target_pct, hold_days };
 }
 /** Values for each day, for every share. Ranks compare shares on the same date. */
@@ -34,7 +34,7 @@ function series(data, { measure, n }) {
   const out = {}; const base = MEASURES[measure === 'return_rank' ? 'return' : measure][1];
   for (const [s, b] of Object.entries(data)) out[s] = b.map((_, i) => base(b, i, n));
   if (measure !== 'return_rank') return out;
-  const days = {}; for (const [s, b] of Object.entries(data)) b.forEach((x, i) => { if (Number.isFinite(out[s][i])) (days[x.d] ??= []).push([out[s][i], s, i]); });
+  const days = {}; for (const [s, b] of Object.entries(data)) b.forEach((x, i) => { if (x.m !== false && Number.isFinite(out[s][i])) (days[x.d] ??= []).push([out[s][i], s, i]); });
   for (const s in out) out[s] = out[s].map(() => NaN);
   for (const rows of Object.values(days)) { if (rows.length < 5) continue; rows.sort((a, b) => a[0] - b[0]); rows.forEach(([, s, i], k) => { out[s][i] = (100 * k) / (rows.length - 1); }); }
   return out;
@@ -43,8 +43,9 @@ function series(data, { measure, n }) {
  * One trade: buy at the next open, leave at the stop, the target, or the close after `hold_days`. Net of all costs, in %.
  * Always the harsh reading: a share that opens below the stop is sold at that open, and a day that touches both counts as the stop.
  */
-export function trade(b, i, { stop_pct, target_pct, hold_days }, cost = roundTrip(ORDER)) {
-  if (i + hold_days >= b.length) return null; const e = b[i + 1].o, stop = e * (1 - stop_pct / 100), goal = e * (1 + target_pct / 100), end = (k, p, how) => ({ out: k, net: (p / e - 1 - cost) * 100, how });
+export function trade(b, i, { stop_pct, target_pct, hold_days }, cost = roundTrip(ORDER), lastDay = null) {
+  // A share that left the exchange still counts: it is sold at its last price. Dropping it would hide the failures.
+  if (i + hold_days >= b.length) { if (!lastDay || b.at(-1).d >= lastDay || i + 1 >= b.length) return null; hold_days = b.length - 1 - i; } const e = b[i + 1].o, stop = e * (1 - stop_pct / 100), goal = e * (1 + target_pct / 100), end = (k, p, how) => ({ out: k, net: (p / e - 1 - cost) * 100, how });
   for (let k = i + 1; k <= i + hold_days; k++) { if (k > i + 1 && b[k].o <= stop) return end(k, b[k].o, 'stop'); if (b[k].l <= stop) return end(k, stop, 'stop'); if (b[k].h >= goal) return end(k, Math.max(goal, k > i + 1 ? b[k].o : 0), 'target'); }
   return end(i + hold_days, b[i + hold_days].c, 'time');
 }
@@ -55,25 +56,28 @@ const tail = (t) => { const x = 1 / (1 + 0.2316419 * Math.abs(t)), p = 0.3989423
  * so a rising market can't pass for skill. `tries` is how many rules were tested before this one tonight; the bar rises with it.
  */
 export function testRule(data, given, tries = 1) {
-  const rule = readRule(given), vals = rule.conditions.map((c) => series(data, c)), cost = roundTrip(ORDER), trades = [], base = {}, now = [];
-  const hit = (s, i) => rule.conditions.every((c, k) => { const v = vals[k][s][i]; return Number.isFinite(v) && OPS[c.op](v, c.value); });
+  const rule = readRule(given), vals = rule.conditions.map((c) => series(data, c)), cost = roundTrip(ORDER), trades = [], base = {}, now = []; let lane = 0;
+  const lastDay = Object.values(data).reduce((a, b) => (b.at(-1).d > a ? b.at(-1).d : a), ''), hit = (s, i) => data[s][i].m !== false && rule.conditions.every((c, k) => { const v = vals[k][s][i]; return Number.isFinite(v) && OPS[c.op](v, c.value); });
   const warm = Math.max(...rule.conditions.map((c) => c.n));
   for (const [s, b] of Object.entries(data)) {
-    for (let i = warm; i < b.length - 1; i += 3) { const t = trade(b, i, rule, cost); if (t) (base[b[i + 1].d.slice(0, 7)] ??= []).push(t.net); }
-    for (let i = warm; i < b.length - 1; i++) if (hit(s, i)) { const t = trade(b, i, rule, cost); if (!t) break; trades.push({ s, d: b[i + 1].d, ...t }); i = t.out; }
-    if (b.length && hit(s, b.length - 1)) now.push(s);
+    for (let i = warm + (lane++ % 3); i < b.length - 1; i += 3) { if (b[i].m === false) continue; const t = trade(b, i, rule, cost, lastDay); if (t) for (const k of [b[i + 1].d, b[i + 1].d.slice(0, 7)]) (base[k] ??= []).push(t.net); }
+    for (let i = warm; i < b.length - 1; i++) if (hit(s, i)) { const t = trade(b, i, rule, cost, lastDay); if (!t) break; trades.push({ s, d: b[i + 1].d, ...t }); i = t.out; }
+    if (b.at(-1).d === lastDay && hit(s, b.length - 1)) now.push(s);
   }
+  // Ordinary buying means any share bought the same day. Comparing with the whole month would credit a rule that buys after falls for the market's own bounce.
+  const avgOf = {}, ordinary = (d) => (avgOf[d] ??= mean(base[d]?.length >= 10 ? base[d] : base[d.slice(0, 7)]));
   const usable = trades.filter((t) => base[t.d.slice(0, 7)]), out = { rule, shares: Object.keys(data).length, trades: usable.length, tries, matches_now: now };
   if (usable.length < 5) return { ...out, grade: 'too few', why: `Only ${usable.length} past trades. That proves nothing.` };
-  usable.sort((a, b) => (a.d < b.d ? -1 : 1)); const months = {}; for (const t of usable) { t.edge = t.net - mean(base[t.d.slice(0, 7)]); const m = t.d.slice(0, 7); months[m] = (months[m] ?? 0) + t.edge; }
+  usable.sort((a, b) => (a.d < b.d ? -1 : 1)); const months = {}, span = Math.max(1, Math.ceil(rule.hold_days / 21)); // trades held over the same weeks count as one piece of evidence
+  for (const t of usable) { t.edge = t.net - ordinary(t.d); const m = Math.floor((+t.d.slice(0, 4) * 12 + +t.d.slice(5, 7) - 1) / span); months[m] = (months[m] ?? 0) + t.edge; }
   const net = usable.map((t) => t.net), edge = usable.map((t) => t.edge), dates = Object.values(data).flatMap((b) => [b[0]?.d, b.at(-1)?.d]).filter(Boolean).sort(), mid = usable[Math.floor(usable.length / 2)].d;
-  const early = edge.filter((_, i) => usable[i].d < mid), late = edge.filter((_, i) => usable[i].d >= mid), nm = Object.keys(months).length;
+  const early = edge.filter((_, i) => usable[i].d < mid), late = edge.filter((_, i) => usable[i].d >= mid), nm = new Set(usable.map((x) => x.d.slice(0, 7))).size, blocks = Object.keys(months).length, wins = net.filter((x) => x > 0), losses = net.filter((x) => x <= 0);
   const t = edge.reduce((a, b) => a + b, 0) / Math.sqrt(Object.values(months).reduce((a, x) => a + x * x, 0) || 1), chance = Math.min(1, tail(t) * tries), avg = mean(net), e = mean(edge), h1 = early.length ? mean(early) : 0, h2 = mean(late);
-  const [grade, why] = avg <= 0 || e <= 0 ? ['against', avg <= 0 ? 'It lost money after costs.' : 'It did worse than buying any of these shares in the same months.']
-    : usable.length >= 60 && nm >= 18 && chance < 0.025 && h1 > 0 && h2 > 0 ? ['strong', 'It beat ordinary buying in both halves, and luck is an unlikely explanation.']
-    : usable.length >= 30 && nm >= 10 && chance < 0.2 && h1 > 0 && h2 > 0 ? ['some', 'It beat ordinary buying in both halves, but luck could still explain part of it.']
-    : ['weak', usable.length < 30 || nm < 10 ? 'Too few trades or months to trust.' : h1 <= 0 || h2 <= 0 ? 'It only worked in one half of the period.' : 'Luck explains it well enough.'];
-  return { ...out, grade, why, from: dates[0], to: dates.at(-1), months: nm, won_pct: round((net.filter((x) => x > 0).length / net.length) * 100, 0), avg_net_pct: round(avg), ordinary_pct: round(avg - e), edge_pct: round(e), edge_first_half: round(h1), edge_second_half: round(h2), luck_pct: round(chance * 100, 1), hit_stop_pct: round((usable.filter((x) => x.how === 'stop').length / usable.length) * 100, 0), hit_target_pct: round((usable.filter((x) => x.how === 'target').length / usable.length) * 100, 0), worst_pct: round(Math.min(...net)), typical_miss_pct: round(sd(net)) };
+  const [grade, why] = avg <= 0 || e <= 0 ? ['against', avg <= 0 ? 'It lost money after costs.' : 'It did worse than buying any of these shares on the same days.']
+    : usable.length >= 60 && nm >= 18 && blocks >= 12 && avg >= 0.8 && chance < 0.025 && h1 > 0 && h2 > 0 ? ['strong', 'It beat ordinary buying in both halves, and luck is an unlikely explanation.']
+    : usable.length >= 30 && nm >= 10 && blocks >= 8 && avg >= 0.4 && chance < 0.2 && h1 > 0 && h2 > 0 ? ['some', 'It beat ordinary buying in both halves, but luck could still explain part of it.']
+    : ['weak', usable.length < 30 || nm < 10 ? 'Too few trades or months to trust.' : h1 <= 0 || h2 <= 0 ? 'It only worked in one half of the period.' : avg < 0.4 ? 'It beat ordinary buying, but what is left after costs is too thin to rely on.' : 'Luck explains it well enough.'];
+  return { ...out, grade, why, from: dates[0], to: dates.at(-1), months: nm, won_pct: round((net.filter((x) => x > 0).length / net.length) * 100, 0), avg_net_pct: round(avg), ordinary_pct: round(avg - e), edge_pct: round(e), edge_first_half: round(h1), edge_second_half: round(h2), luck_pct: round(chance * 100, 1), hit_stop_pct: round((usable.filter((x) => x.how === 'stop').length / usable.length) * 100, 0), hit_target_pct: round((usable.filter((x) => x.how === 'target').length / usable.length) * 100, 0), usual_win_pct: wins.length ? round(mean(wins)) : null, usual_loss_pct: losses.length ? round(mean(losses)) : null, worst_pct: round(Math.min(...net)), typical_miss_pct: round(sd(net)) };
 }
 
 /** Plain facts about one share's chart. */

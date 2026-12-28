@@ -16,7 +16,7 @@ const r2 = (x) => Math.round(x * 100) / 100, tick = (x) => Math.round(x * 20) / 
 export function risksHeld(trades, data, index) {
   return trades.filter((t) => t.status === 'open').map((t) => { const b = data[t.sym], now = b?.at(-1).c ?? t.entry; return { sym: t.sym, qty: t.qty, value: now * t.qty, atStop: Math.max(0, (now - t.stop) * t.qty), beta: b ? together(b, index).beta ?? 1 : 1 }; });
 }
-/** Builds a plan or says exactly which limit stops it. `trim` lets Risk Aunty make it smaller, never bigger. */
+/** Builds a plan or says exactly which limit stops it. `trim` lets Bunker Aunty make it smaller, never bigger. */
 export function makePlan({ sym, test, company, data, index, settings, trades = [], approved = [], trim = 1 }) {
   const no = (why) => ({ ok: false, why }), b = data[sym]; if (!b || !company) return no(`${sym} is not a share this desk has real prices for`);
   if (!test) return no('No plan without a test on past prices'); const keep = PROOF[test.grade]; if (!keep) return no(`The test came back "${test.grade}": ${test.why}`);

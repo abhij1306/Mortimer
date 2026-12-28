@@ -1,4 +1,4 @@
-import { band, hem, parade, portrait } from './people.js';
+import { hem, parade, portrait, skyline } from './people.js';
 import { PEOPLE, WAITING } from './team.js';
 import { act } from './book.js';
 import { record } from './plan.js';
@@ -18,26 +18,26 @@ function ladder(p) {
 }
 const newsList = (n) => [...(n?.events ?? []), ...(n?.items ?? [])].map((x) => `<li>${esc(x.what)} <span class="small">${date(x.date)}, ${link(x.url, host(x.url))}</span></li>`).join('');
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'source'; } };
-const test = (t) => `<p><b>${esc(t.idea)}</b> ${tagOf(t.grade)}</p><p class="small">${esc(ruleText(t.rule))}</p>${t.avg_net_pct === undefined ? `<p>${esc(t.why)}</p>` : `<p>${esc(t.why)} ${t.trades} past trades in ${t.shares} shares, ${date(t.from)} to ${date(t.to)}: ${t.won_pct}% won, and the average result after costs was <b>${t.avg_net_pct}%</b>. Buying any of these shares in the same months made ${t.ordinary_pct}%.</p>`}`;
+const test = (t) => `<p><b>${esc(t.idea)}</b> ${tagOf(t.grade)}</p><p class="small">${esc(ruleText(t.rule))}</p>${t.avg_net_pct === undefined ? `<p>${esc(t.why)}</p>` : `<p>${esc(t.why)} ${t.trades} past trades in ${t.shares} shares, ${date(t.from)} to ${date(t.to)}: ${t.won_pct}% won, and the average result after costs was <b>${t.avg_net_pct}%</b>. Buying any of these shares in the same days made ${t.ordinary_pct}%.</p>`}`;
 
 function planHtml(p) {
   const mine = state.trades.find((t) => t.id === p.id), form = open?.id === p.id ? open.kind : null;
   return `<article class="plan"><div class="top"><h3>${esc(p.name)}</h3>${tagOf(p.grade)}</div><p class="small">${esc(p.kind)}. ${esc(p.sector)}. Last price ${rs(p.last_close)} on ${date(p.priced_on)}.</p>${ladder(p)}
-  <dl class="facts">${fact('Buy up to', rs(p.buy_up_to))}${fact('Stop', rs(p.stop))}${fact('Target', rs(p.target))}${fact('Quantity', `${p.qty} (${whole(p.value)})`)}${fact('Loss at the stop', whole(p.max_loss))}${fact('Gain at the target', whole(p.gain_at_target))}${fact('Reward to risk', `${p.reward_to_risk} to 1`)}${fact('Sell by', `${p.hold_days} trading days`)}${fact('Bunty’s odds', `${p.odds}% <span class="small">needs ${p.wins_needed_pct}%</span>`)}</dl>
+  <dl class="facts">${fact('Buy up to', rs(p.buy_up_to))}${fact('Stop', rs(p.stop))}${fact('Target', rs(p.target))}${fact('Quantity', `${p.qty} (${whole(p.value)})`)}${fact('Loss at the stop', whole(p.max_loss))}${fact('Gain at the target', whole(p.gain_at_target))}${fact('Reward to risk', `${p.reward_to_risk} to 1`)}${fact('Sell by', `${p.hold_days} trading days`)}${fact('Sarpanch Zero’s odds', `${p.odds}% <span class="small">needs ${p.wins_needed_pct}%</span>`)}</dl>
   <p><b>Why:</b> ${esc(p.why)}</p><p><b>What would prove it wrong:</b> ${esc(p.wrong_if)}</p>
   <div class="say">${portrait('risk', 52)}<div class="bubble">${p.shrunk ? '<b>I made this smaller.</b> ' : ''}${esc(p.objection)}</div></div>
   <p class="small" style="margin-top:10px">If the share repeats its worst overnight fall of the past year, this loses about ${whole(p.gap_loss)}. A stop can’t prevent that.${p.used.length ? ` Shaped by ${p.used.map(esc).join(', ')}.` : ''}</p>
-  <details><summary>The proof and the news</summary><div>${test(p.test)}<p>At this order size the average past result was ${p.average_past_result_pct}% per trade.</p><ul>${newsList(p.news) || '<li>No recent news was found on this share.</li>'}</ul></div></details>
+  <details><summary>The proof and the news</summary><div>${test(p.test)}<p>When this won, it usually made ${p.test.usual_win_pct ?? '?'}%. When it lost, it usually lost ${Math.abs(p.test.usual_loss_pct ?? 0)}%.</p><p>At this order size the average past result was ${p.average_past_result_pct}% per trade.</p><ul>${newsList(p.news) || '<li>No recent news was found on this share.</li>'}</ul></div></details>
   ${mine ? `<p class="warn" style="margin-top:12px">${mine.status === 'rejected' ? 'You rejected this.' : mine.status === 'approved' ? 'You approved this. Place it in your broker’s app, then record the price under My trades.' : 'This trade is under My trades.'} ${['approved', 'rejected'].includes(mine.status) && !mine.learned ? `<button data-do="undo" data-id="${esc(p.id)}">Undo</button>` : ''}</p>`
     : form ? `<label style="margin-top:12px">${form === 'reject' ? 'Why not? The team learns from this (optional)' : 'Your guidance to the team'}<textarea id="note"></textarea></label><div class="pick"><button data-send="${form}" data-id="${esc(p.id)}" class="yes">${form === 'reject' ? 'Reject it' : 'Send guidance'}</button><button data-close>Cancel</button></div>`
     : `<div class="pick"><button class="yes" data-approve="${esc(p.id)}">Approve</button><button data-form="reject" data-id="${esc(p.id)}">Reject</button><button data-form="guide" data-id="${esc(p.id)}">Guide</button></div>`}</article>`;
 }
 function reportHtml(k, r) {
   if (!r) return ''; if (r.failed) return `<div class="report quiet">${hem(k)}<div class="in">${who(k)}<p>No report today: ${esc(r.failed)}</p></div></div>`;
-  const more = k === 'market' ? `<p class="small"><b>Leading:</b> ${r.leaders.map(esc).join(', ')}. <b>Lagging:</b> ${r.laggards.map(esc).join(', ')}.</p>${r.watch ? `<p class="small">${esc(r.watch)}</p>` : ''}` : k === 'research' ? `<details><summary>All ${meeting.tests.length} tests, including the failures</summary><div>${meeting.tests.map((t) => `<div class="row">${test(t)}</div>`).join('')}</div></details>` : `<details><summary>${r.items.length + r.events.length} items with links</summary><div><ul>${newsList(r)}</ul>${r.dropped ? `<p class="small">${r.dropped} more were thrown away because their link could not be matched to the search.</p>` : ''}</div></details>`;
+  const more = k === 'market' ? `<p class="small"><b>Leading:</b> ${r.leaders.map(esc).join(', ')}. <b>Lagging:</b> ${r.laggards.map(esc).join(', ')}.</p>${r.watch ? `<p class="small">${esc(r.watch)}</p>` : ''}` : k === 'research' ? `<details><summary>All ${meeting.tests.length} tests, including the failures</summary><div>${meeting.about ? `<p class="small">Shares tested: ${esc(meeting.about)}.</p>` : ''}${meeting.tests.map((t) => `<div class="row">${test(t)}</div>`).join('')}</div></details>` : `<details><summary>${r.items.length + r.events.length} items with links</summary><div><ul>${newsList(r)}</ul>${r.dropped ? `<p class="small">${r.dropped} more were thrown away because their link could not be matched to the search.</p>` : ''}</div></details>`;
   return `<div class="report">${hem(k)}<div class="in">${who(k, k === 'market' ? `. View: ${esc(r.view)}` : '')}<p>${esc(r.report)}</p>${more}</div></div>`;
 }
-const askBox = () => (link_.ask ? `<h2>Ask the team</h2><label>A question about today’s meeting<textarea id="q"></textarea></label><button data-ask ${busy ? 'disabled' : ''}>${busy ? 'Thinking…' : 'Ask Bunty'}</button>${link_.askNote ? `<p class="small" style="margin-top:8px">${esc(link_.askNote)}</p>` : ''}${answer ? `<div class="say" style="margin-top:12px">${portrait('trader', 58)}<div class="bubble answer">${esc(answer)}</div></div>` : ''}` : '');
+const askBox = () => (link_.ask ? `<h2>Ask the team</h2><label>A question about today’s meeting<textarea id="q"></textarea></label><button data-ask ${busy ? 'disabled' : ''}>${busy ? 'Thinking…' : 'Ask Sarpanch Zero'}</button>${link_.askNote ? `<p class="small" style="margin-top:8px">${esc(link_.askNote)}</p>` : ''}${answer ? `<div class="say" style="margin-top:12px">${portrait('trader', 58)}<div class="bubble answer">${esc(answer)}</div></div>` : ''}` : '');
 const guideBox = () => `<h2>Guide the team</h2><p>Anything you write here is read before every meeting, until you remove it.</p><label>Your guidance<textarea id="general"></textarea></label><button data-guide>Save guidance</button>`;
 const PANELS = {
   today() {
@@ -59,7 +59,7 @@ const PANELS = {
   },
   learning() {
     const r = record(state.trades), src = (id) => { const t = state.trades.find((x) => x.id === id), g = state.guidance.find((x) => x.id === id); return t ? `your ${t.name} trade` : g ? `your guidance: “${g.text}”` : id; };
-    return `<h2>Lessons</h2>${state.lessons.filter((l) => !l.off).map((l) => `<div class="row"><p><b>${esc(l.id)}.</b> ${esc(l.text)}</p><p class="small">From ${l.from.map((x) => esc(src(x))).join(' and ')}. How sure: ${esc(l.sure)}. ${meeting?.used?.includes(l.id) ? '<b>It shaped the latest meeting.</b>' : ''}</p><button data-do="forget" data-id="${esc(l.id)}">Remove</button></div>`).join('') || '<p>None yet. Munimji writes lessons only from your finished trades, your rejections and your guidance.</p>'}
+    return `<h2>Lessons</h2>${state.lessons.filter((l) => !l.off).map((l) => `<div class="row"><p><b>${esc(l.id)}.</b> ${esc(l.text)}</p><p class="small">From ${l.from.map((x) => esc(src(x))).join(' and ')}. How sure: ${esc(l.sure)}. ${meeting?.used?.includes(l.id) ? '<b>It shaped the latest meeting.</b>' : ''}</p><button data-do="forget" data-id="${esc(l.id)}">Remove</button></div>`).join('') || '<p>None yet. Munim-9000 writes lessons only from your finished trades, your rejections and your guidance.</p>'}
     <h2>Your guidance</h2>${state.guidance.filter((g) => !g.off).map((g) => `<div class="row"><p><b>${esc(g.id)}.</b> ${esc(g.text)}</p><p class="small">${date(g.on)}. ${meeting?.used?.includes(g.id) ? '<b>It shaped the latest meeting.</b>' : g.learned ? 'The team has read it.' : 'The team will read it at the next meeting.'}</p><button data-do="forget" data-id="${esc(g.id)}">Remove</button></div>`).join('') || '<p>None yet.</p>'}${guideBox()}
     <h2>Record</h2>${r.closed ? `<dl class="facts">${fact('Finished', r.closed)}${fact('Made money', r.won)}${fact('Result', gain(r.pnl))}${fact('Odds they gave', `${r.average_odds_given}%`)}${fact('Really won', `${Math.round((r.won / r.closed) * 100)}%`)}</dl>${r.closed < 30 ? '<p class="small">Fewer than 30 trades says little about skill.</p>' : ''}` : '<p>Empty until you finish a real trade.</p>'}`;
   },
@@ -72,7 +72,7 @@ const PANELS = {
 function draw() {
   if (!link_) return;
   $('tabs').innerHTML = [['today', 'Today'], ['trades', 'My trades'], ['learning', 'Learning'], ['rules', 'Limits']].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${t}</button>`).join('');
-  $('badge').textContent = meeting ? `Real NSE closing prices of ${date(meeting.as_of)}` : 'Real prices. Real news. No meeting yet.'; $('go').innerHTML = link_?.meet ? `<button class="big" data-meet ${live ? 'disabled' : ''}>${live ? 'The team is meeting…' : 'Hold a meeting now'}</button>` : '';
+  $('badge').textContent = meeting ? `SIGNAL OK. NSE CLOSING PRICES OF ${date(meeting.as_of).toUpperCase()}` : 'Real prices. Real news. No meeting yet.'; $('go').innerHTML = link_?.meet ? `<button class="big" data-meet ${live ? 'disabled' : ''}>${live ? 'The team is meeting…' : 'Hold a meeting now'}</button>` : '';
   if (state) $('panel').innerHTML = PANELS[tab]();
 }
 async function save(name, body) { if (busy) return false; busy = true; try { state = await link_.change((s) => act(s, name, { ...body, today: today() }), name, body); open = null; draw(); return true; } catch (e) { toast(e.message); return false; } finally { busy = false; } }
@@ -88,6 +88,6 @@ document.addEventListener('click', async (ev) => {
   else if ('meet' in d) { try { await link_.meet(); } catch (e) { toast(e.message); } }
 });
 const typing = () => ['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName) && document.activeElement.value;
-$('lights').innerHTML = Array.from({ length: 22 }, (_, i) => `<i style="--c:${['#ffd23f', '#ff5fa8', '#4dd2ff', '#7dff6b', '#ff8a3d'][i % 5]};--d:${-(i % 7) * 0.35}s"></i>`).join(''); $('band').innerHTML = band(); $('parade').innerHTML = parade();
+$('skyline').innerHTML = skyline(); $('parade').innerHTML = parade();
 $('panel').innerHTML = '<p>Opening the desk…</p>';
 try { link_ = await connect({ onState: (s) => { state = s; if (!typing()) draw(); }, onMeeting: (m) => { meeting = m; live = null; draw(); }, onLive: (l) => { live = l; if (tab === 'today') draw(); else draw(); }, onProblem: toast }); draw(); } catch (e) { $('panel').innerHTML = `<h2>The desk is closed</h2><p>${esc(e.message)}</p>`; }

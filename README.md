@@ -1,4 +1,4 @@
-# Woolly Street
+# Dalal Wasteland
 
 A trading team for Indian shares, run by AI agents and answerable to you.
 
@@ -6,12 +6,12 @@ Before NSE opens, the specialists study real data and report to a lead trader. T
 
 | Agent | Job | Data |
 | --- | --- | --- |
-| Bunty | Lead trader. Decides what to ask, what to propose and what to drop | Everyone's reports |
-| Mausam Mausi | Market and sectors | NSE end-of-day data |
-| Dr. Chartwala | Swing research. Invents ideas, then tries to disprove them on past prices | Up to 5 years of NSE daily prices, 50 large companies |
-| Khabri | News, with a link for every item | Web search |
-| Risk Aunty | Argues against each trade. Can shrink or refuse it, never enlarge it | The plan, the test, the news, what you hold |
-| Munimji | Writes lessons, each tied to the trade or guidance it came from | Your real trades and your guidance |
+| Sarpanch Zero | Lead trader. Decides what to ask, what to propose and what to drop | Everyone's reports |
+| Radiation Rani | Market and sectors | NSE end-of-day data |
+| Dr. Fallout | Research. Invents ideas, then tries to disprove them on past prices | Up to 5 years of NSE daily prices, 50 large companies |
+| Radio Static | News, with a link for every item | Web search |
+| Bunker Aunty | Argues against each trade. Can shrink or refuse it, never enlarge it | The plan, the test, the news, what you hold |
+| Munim-9000 | Writes lessons, each tied to the trade or guidance it came from | Your real trades and your guidance |
 
 An options agent and an intraday agent are planned. They don't report until they have real data.
 
@@ -36,3 +36,11 @@ npm run page      # builds the page where you decide
 ```
 
 Nothing here can place an order. NSE offers its free data for information and learning, so this desk keeps no pretend account, and prices are never committed. Trading can lose you real money.
+
+## Long memory
+
+With `PINECONE_API_KEY` set, the team keeps what it tested, proposed, refused and learned in a Pinecone index and searches it by meaning before testing an idea again. Only words go there: no prices and nothing about the owner's account. `node scripts/check-memory.js` checks it for real. If the memory can't be reached, the meeting says so.
+
+## A longer price history
+
+Set `PRICE_LIBRARY` to a folder with your own `own.json` and `own.bin` (the layout is described in `src/library.js`) to test ideas on more shares and years. That data never belongs in this repository.
