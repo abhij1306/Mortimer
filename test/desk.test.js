@@ -53,10 +53,10 @@ test('no model, no meeting: nothing is made up in its place', async () => { cons
 test('a runaway meeting is stopped by its allowance', async () => assert.rejects(meeting({ budget: 2 }).m.run(), /AI calls/));
 test('news without a link the search returned is thrown away', async () => { const { m } = meeting(); const { result } = await m.run(); assert.equal(result.reports.news.items.length, 1); assert.equal(result.reports.news.dropped, 1); });
 test('a share needs a news check before it can be proposed, and Bunker Aunty can refuse', async () => {
-  const out = []; const p = { tool: 'propose', args: { test_id: 'T1', symbol: 'AAA', odds: 55, why: 'w', wrong_if: 'x' } };
+  const out = []; const p = { tool: 'propose', args: { test_id: 'T1', symbol: 'AAA', odds: 45, why: 'w', wrong_if: 'x' } };
   const { m } = meeting({ script: { risk: () => ({ final: { verdict: 'refuse', objection: 'no' } }), trader: (n, msgs) => { out.push(msgs.at(-1).content); return n === 1 ? { calls: [p] } : n === 2 ? { calls: [{ tool: 'ask_news', args: { symbols: ['AAA'], question: 'q' } }] } : n === 3 ? { calls: [p] } : { final: { summary: 's', order: [] } }; } } });
   m.load = async function () { this.data = this.pool = DATA; this.about = 'x'; this.index = INDEX; this.asOf = INDEX.at(-1).d; this.missing = []; const add = this.tests.push.bind(this.tests); this.tests.push = (t) => add({ ...t, grade: 'strong', avg_net_pct: 1.5 }); };
-  const { result } = await m.run(); assert.match(out[1], /not checked the news/); assert.match(out[3], /Bunker Aunty/); assert.equal(result.plans.length, 0); assert.equal(result.refused[0].by, 'Bunker Aunty');
+  const { result } = await m.run(); assert.match(out[1], /not checked the news/); assert.match(out[3], /Bunker Aunty/); assert.equal(result.plans.length, 0); assert.equal(result.refused[0].by, 'Bunker Aunty'); await assert.rejects(m.propose({ ...p.args, odds: 90 }), /too hopeful/);
 });
 test('guidance becomes a lesson that names its source and reaches the lead trader', async () => {
   const state = act(newState(), 'guide', { note: 'No banks this week', today: day(1) }), { m, prompts } = meeting({ state }); await m.run(); assert.equal(state.lessons[0].from[0], 'G1'); assert.ok(prompts.find(([w]) => w === 'trader')[1][0].content.includes('[G1] No banks this week')); assert.ok(prompts.find(([w]) => w === 'trader')[1][0].content.includes('[L2]'));
