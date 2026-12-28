@@ -39,7 +39,7 @@ export function item(x, st, open) {
   if (x.kind === 'setting') return `<p><b>${x.status === 'waiting' ? 'This adds risk. Confirm it yourself.' : x.status === 'declined' ? 'Left as it was' : 'Setting changed'}</b> ${esc(x.text)}</p>${x.status === 'waiting' && st.owner ? `<div class="answer"><button class="yes" data-do="confirm" data-id="${x.pending}">Confirm</button><button class="no" data-do="decline" data-id="${x.pending}">Leave it</button></div>` : ''}`;
   if (x.kind === 'call') { const c = st.calls.find((q) => q.id === x.call); return c ? callCard(c, st) : ''; }
   if (x.kind === 'run') return run(x, st, open);
-  if (x.kind === 'zero') { const s = steps(x); return `${s.length ? `<div class="steps">${s.map((q) => stepBtn(x, q, st)).join('')}</div>` : ''}<div class="words">${paras(x.text ?? '')}${x.status === 'working' && !x.text ? '<p class="think">Thinking</p>' : ''}</div>`; }
+  if (x.kind === 'lead') { const s = steps(x); return `${s.length ? `<div class="steps">${s.map((q) => stepBtn(x, q, st)).join('')}</div>` : ''}<div class="words">${paras(x.text ?? '')}${x.status === 'working' && !x.text ? '<p class="think">Thinking</p>' : ''}</div>`; }
   return '';
 }
 

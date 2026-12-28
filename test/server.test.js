@@ -3,7 +3,7 @@ const PORT = 8391, at = `http://localhost:${PORT}`; let p;
 const ask = (name, body = {}, headers = {}) => fetch(`${at}/api/${name}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 before(async () => {
   const dir = await temp(), run = (id, more) => ({ id, at: '2026-12-28T00:00:00Z', ...more });
-  await writeFile(`${dir}/feed.json`, JSON.stringify({ n: 3, items: [run('F1', { kind: 'owner', talk: 'a', text: 'My secret question' }), run('F2', { kind: 'shift', talk: 'b', public: true, text: 'Daily shift' }), run('F3', { kind: 'zero', talk: 'b', public: true, text: 'Nothing today. You told me to protect my deposit first.', status: 'done' })] }));
+  await writeFile(`${dir}/feed.json`, JSON.stringify({ n: 3, items: [run('F1', { kind: 'owner', talk: 'a', text: 'My secret question' }), run('F2', { kind: 'shift', talk: 'b', public: true, text: 'Daily shift' }), run('F3', { kind: 'lead', talk: 'b', public: true, text: 'Nothing today. You told me to protect my deposit first.', status: 'done' })] }));
   await writeFile(`${dir}/state.json`, JSON.stringify({ settings: { account: 77_777, mandate: 'Protect my deposit first', crew_orders: { news: 'Skip gossip about my town' } }, guidance: [{ id: 'G1', text: 'Never on Fridays please' }], calls: [], lessons: [], positions: {}, pending: [], n: 5 }));
   p = spawn(process.execPath, ['server.js'], { env: { PATH: process.env.PATH, DATA: dir, PORT, OWNER_CODE: 'right', GATEWAY_URL: 'http://localhost:1' }, stdio: 'ignore' }); for (let n = 0; n < 100; n++) { try { await fetch(`${at}/health`); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
 }); after(() => p.kill());

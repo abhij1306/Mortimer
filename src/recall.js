@@ -4,7 +4,7 @@ import { discover } from './connectors.js';
 const API = 'https://api.pinecone.io', VERSION = '2025-10', MODEL = 'llama-text-embed-v2', DIM = 1024;
 /** `base` is api.pinecone.io with a key, or a Sprites connector's address, where no key is needed here. */
 export class Recall {
-  constructor({ key = null, base = API, index = 'dalal-wasteland', space = 'crypto', get = fetch } = {}) { Object.assign(this, { key, base: base.replace(/\/$/, ''), index, space, get, host: null }); }
+  constructor({ key = null, base = API, index = 'mortimer', space = 'crypto', get = fetch } = {}) { Object.assign(this, { key, base: base.replace(/\/$/, ''), index, space, get, host: null }); }
   async send(url, body, method = 'POST', again = false) {
     const res = await this.get(url, { method, headers: { 'content-type': 'application/json', 'x-pinecone-api-version': VERSION, ...(this.key ? { 'api-key': this.key } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20_000) });
     if (res.status === 502 && !again) { await new Promise((r) => setTimeout(r, 3000)); return this.send(url, body, method, true); }

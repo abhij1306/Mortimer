@@ -1,7 +1,7 @@
 {
-  "name": "tiltedsouls",
+  "name": "mortimer",
   "version": "3.0.0",
-  "description": "Sarpanch Zero, an AI agent that runs a crypto trading desk: specialists study, argue and are overruled, and one human decides.",
+  "description": "Mortimer, an AI agent that runs a crypto trading desk: specialists study, argue and are overruled, and one human decides.",
   "type": "module",
   "scripts": {
     "start": "node server.js",

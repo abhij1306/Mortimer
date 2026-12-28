@@ -1,4 +1,4 @@
-// The desk: one ongoing conversation between the owner and Sarpanch Zero, who sends specialists to work and puts calls in front of the owner.
+// The desk: one ongoing conversation between the owner and Mortimer, who sends specialists to work and puts calls in front of the owner.
 // The same agent runs the daily shift and answers a question at midnight. Code holds the limits, the arithmetic, the settings and the record.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -7,13 +7,13 @@ import { STRUCTURES } from '../options.js';
 import { PROOF, held } from '../risk.js';
 import { FIELDS, change, check, complete, defaults, loosens, say } from '../settings.js';
 import { Strategies, brief } from '../strategies.js';
-import { CREW, HOUSE, SUPPORT, ZERO } from './crew.js';
+import { CREW, HOUSE, SUPPORT, LEAD } from './crew.js';
 import { Stopped, clean, runAgent } from './loop.js';
 
 const MODELS = { light: { lead: ['claude-sonnet-5-6', 'low'], crew: ['claude-haiku-5-5', 'medium'] }, normal: { lead: ['claude-opus-5-6', 'medium'], crew: ['claude-sonnet-5-6', 'medium'] }, deep: { lead: ['claude-opus-5-6', 'high'], crew: ['claude-sonnet-5-6', 'high'] } };
 const obj = (properties, required = Object.keys(properties)) => ({ type: 'object', properties, required, additionalProperties: false }), S = (description, more = {}) => ({ type: 'string', description, ...more }), N = (description) => ({ type: 'number', description }), A = (items, description, maxItems) => ({ type: 'array', items, description, ...(maxItems ? { maxItems } : {}) });
 const cut = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n), utc = () => new Date().toISOString().slice(0, 10);
-const LONG = 110_000; // tokens after which Zero starts a fresh page with a short recap
+const LONG = 110_000; // tokens after which Mortimer starts a fresh page with a short recap
 export const fresh = () => ({ settings: defaults(), calls: [], guidance: [], lessons: [], positions: {}, pending: [], n: 1 });
 const RULE = obj({ idea: S('Why this should work, in one sentence'), conditions: A(obj({ measure: S('What to measure', { enum: Object.keys(MEASURES) }), n: N('Days'), op: S('', { enum: ['>', '<'] }), value: N('Threshold'), of: S('Set to BTC to measure Bitcoin instead of the coin itself', { enum: ['BTC'] }) }, ['measure', 'n', 'op', 'value']), 'All must hold on the same day', 5), stop_pct: N('Sell if it falls this % (3 to 50)'), target_pct: N('Sell if it rises this % (up to 500)'), hold_days: N('Sell after this many days at the latest (2 to 250)') });
 const COINS = A(S('Coin symbol, like ETH'), 'Coins', 5);
@@ -30,7 +30,7 @@ export class Desk {
   crew() { const own = Object.fromEntries((this.st.custom ?? []).map((c) => [c.id, { ...c, prompt: `You are a specialist the owner hired. Your job: ${c.job}. The owner's instructions: ${c.orders}`, custom: true }])), all = { ...CREW, ...own }; if (!this.st.options) delete all.options; return Object.fromEntries(Object.entries(all).filter(([k]) => !this.st.crew_off.includes(k))); }
 
   // ---- what the owner can do ----
-  /** Queues a message for Sarpanch Zero. Replies arrive through the feed. */
+  /** Queues a message for Mortimer. Replies arrive through the feed. */
   say(text, { shift = false } = {}) {
     const t = cut(text, 4000); if (!t) throw new Error('Say something first'); if (this.queue.length >= 5) throw new Error('Five messages are already waiting'); const talk = `X${Date.now()}`;
     const item = this.feed.add(shift ? { kind: 'shift', talk, public: true, text: 'Daily shift' } : { kind: 'owner', talk, text: t }); this.queue.push({ text: t, talk, shift, item }); this.run(); return item.id;
@@ -39,8 +39,8 @@ export class Desk {
   async run() {
     if (this.busy) return; const job = this.queue.shift(); if (!job) return; this.busy = { ...job, stop: new AbortController() }; this.tellStatus();
     const before = { n: this.talk.messages.length, seen: this.talk.seen };
-    try { await this.ready(job); if (job.shift) await this.review(job); await this.zero(job); } catch (e) {
-      this.talk.messages.length = before.n; this.talk.seen = before.seen; // an unfinished exchange can't be continued, so it is taken back out of Zero's memory
+    try { await this.ready(job); if (job.shift) await this.review(job); await this.lead(job); } catch (e) {
+      this.talk.messages.length = before.n; this.talk.seen = before.seen; // an unfinished exchange can't be continued, so it is taken back out of Mortimer's memory
       for (const x of this.feed.items) if (x.talk === job.talk && x.status === 'working') this.feed.set(x, { status: e.code === 'stopped' ? 'stopped' : 'failed' });
       if (!(e instanceof Stopped) && e.code !== 'budget') console.error(e); this.notice(job, e.code === 'stopped' ? 'Stopped. Nothing was decided.' : `The work stopped before it was finished. ${e.message}`, 'bad');
     }
@@ -87,7 +87,7 @@ export class Desk {
   }
 
   // ---- instruments ----
-  instruments({ by = 'zero', job } = {}) {
+  instruments({ by = 'lead', job } = {}) {
     const m = (op, a) => this.market.call(op, a), today = () => utc();
     return {
       market_regime: { description: "What kind of market it is now, what followed that kind before, breadth, and the strongest and weakest coins. From real closing prices.", input_schema: obj({}), run: () => m('regime') },
@@ -130,7 +130,7 @@ Open calls: ${open.length ? open.map((c) => `${c.id} ${c.name} (${c.coin}) by ${
 Owner's guidance: ${s.guidance.filter((g) => !g.off).map((g) => `[${g.id}] ${g.text}`).join(' | ') || 'none yet'}.
 Lessons: ${s.lessons.filter((l) => !l.off).map((l) => `[${l.id}] ${l.text}`).join(' | ') || 'none yet'}.`;
   }
-  nameOf(who) { return this.crew()[who]?.name ?? { ...CREW, ...SUPPORT }[who]?.name ?? 'Sarpanch Zero'; }
+  nameOf(who) { return this.crew()[who]?.name ?? { ...CREW, ...SUPPORT }[who]?.name ?? 'Mortimer'; }
 
   // ---- specialists ----
   async specialist(job, { who, task, coins = [] }) {
@@ -155,7 +155,7 @@ Lessons: ${s.lessons.filter((l) => !l.off).map((l) => `[${l.id}] ${l.text}`).joi
     const ask = (trim = 1) => this.market.call('plan', { ...base, settings: this.st, calls: others, fresh: fresh_, trim }), first = await ask(); if (!first.ok) { this.refused(job, c, a.title, first.why); return { accepted: false, by: "the owner's limits", reason: first.why }; }
     const { curve, ...plain } = first, idea = { title: cut(a.title, 80), why: cut(a.why, 700), wrong_if: cut(a.wrong_if, 400), odds: Math.round(a.odds) };
     const verdict = { name: 'file_verdict', description: 'File your verdict and finish.', input_schema: obj({ headline: S('Your verdict in one sentence'), verdict: S('', { enum: ['approve', 'shrink', 'refuse'] }), keep: N('Share of the size to keep if you shrink it, 0.1 to 0.9'), objection: S('The strongest case against it, 2 to 4 sentences'), watch: S('The one thing to watch once it runs') }, ['headline', 'verdict', 'objection', 'watch']), run: (v) => ({ ...v, report: v.objection }) }, kit = this.instruments({ by: 'risk' });
-    const v = await this.work(job, 'risk', SUPPORT.risk, `A call by ${this.nameOf(a.specialist)}, put forward by Sarpanch Zero: ${JSON.stringify(idea)}\nWorked out in code: ${JSON.stringify(plain)}\nEvidence: ${JSON.stringify(evidence)}\nNews found on it: ${JSON.stringify(this.searched[c]?.sources ?? 'news desk is off')}\nRecord of the desk: ${JSON.stringify(await this.market.call('record', { calls: this.state.calls }))}`, [{ name: 'coin_chart', ...kit.coin_chart }, { name: 'market_regime', ...kit.market_regime }, verdict], { finish: 'file_verdict', shown: `Argue against: ${idea.title}`, turns: 4 });
+    const v = await this.work(job, 'risk', SUPPORT.risk, `A call by ${this.nameOf(a.specialist)}, put forward by Mortimer: ${JSON.stringify(idea)}\nWorked out in code: ${JSON.stringify(plain)}\nEvidence: ${JSON.stringify(evidence)}\nNews found on it: ${JSON.stringify(this.searched[c]?.sources ?? 'news desk is off')}\nRecord of the desk: ${JSON.stringify(await this.market.call('record', { calls: this.state.calls }))}`, [{ name: 'coin_chart', ...kit.coin_chart }, { name: 'market_regime', ...kit.market_regime }, verdict], { finish: 'file_verdict', shown: `Argue against: ${idea.title}`, turns: 4 });
     if (v.verdict === 'refuse') { this.refused(job, c, idea.title, v.objection, 'Warden'); return { accepted: false, by: 'Warden', reason: v.objection }; }
     const keep = v.verdict === 'shrink' ? Math.max(0.1, Math.min(0.9, v.keep ?? 0.5)) : 1, plan = keep < 1 ? await ask(keep) : first; if (!plan.ok) { this.refused(job, c, idea.title, plan.why); return { accepted: false, by: "the owner's limits", reason: plan.why }; }
     const { ok, ...nums } = plan, call = { id: this.id('C'), by: a.specialist, ...nums, ...idea, ref: a.ref ?? null, evidence, objection: v.objection, watch: v.watch, shrunk: keep < 1 ? keep : null, sources: this.searched[c]?.sources ?? [], used: a.used ?? [], made_on: day, answer: null, note: null, status: 'waiting' };
@@ -163,9 +163,9 @@ Lessons: ${s.lessons.filter((l) => !l.off).map((l) => `[${l.id}] ${l.text}`).joi
   }
   refused(job, coin, title, why, by = 'Your limits') { this.feed.add({ kind: 'refused', talk: job.talk, public: !!job.shift, coin, title: cut(title, 80), text: why, by }); }
 
-  // ---- Sarpanch Zero ----
-  async zero(job) {
-    const kit = { ...this.instruments({ by: 'zero' }), ...this.recallTool() }, own = ['market_regime', 'coin_chart', 'strategy_book', 'recall_past'].map((n) => ({ name: n, ...kit[n] }));
+  // ---- Mortimer ----
+  async lead(job) {
+    const kit = { ...this.instruments({ by: 'lead' }), ...this.recallTool() }, own = ['market_regime', 'coin_chart', 'strategy_book', 'recall_past'].map((n) => ({ name: n, ...kit[n] }));
     const tools = [
       { name: 'send_specialists', description: `Send one or more specialists to work at the same time, and get their reports. The crew list in the latest DESK TODAY note says who is working and what each one does.`, input_schema: obj({ assignments: A(obj({ who: S('Id from the crew list'), task: S('What exactly to find out'), coins: A(S('Symbol'), 'Coins to look at, if you know them', 8) }, ['who', 'task']), '', 7) }), run: async ({ assignments }) => { const r = await Promise.allSettled(assignments.map((a) => this.specialist(job, a))); const bad = r.find((x) => x.status === 'rejected' && ['budget', 'cap', 'stopped'].includes(x.reason.code)); if (bad) throw bad.reason; return r.map((x, i) => (x.status === 'fulfilled' ? { from: assignments[i].who, ...x.value } : { from: assignments[i].who, failed: x.reason.message })); } },
       { name: 'propose_call', description: "Put one call through the owner's limits and Warden. If it survives, the owner sees it with approve and reject buttons. The news desk must have checked the coin today.", input_schema: obj({ specialist: S('Id of the specialist whose idea it is'), title: S('Short name for the call'), coin: S('Symbol'), ref: S('Test id (T..) or option position id (O..)'), news: obj({ url: S('Page Vulture found today'), stop_pct: N(''), target_pct: N(''), hold_days: N('') }), odds: N('Honest chance in % that it makes money after costs'), why: S('The logic, for the owner, 2 to 4 sentences'), wrong_if: S('What would prove it wrong'), used: A(S('Id'), 'Guidance or lessons that shaped it') }, ['specialist', 'title', 'coin', 'odds', 'why', 'wrong_if']), run: (a) => (this.proposing = (this.proposing ?? Promise.resolve()).catch(() => {}).then(() => this.propose(job, a))) },
@@ -177,22 +177,22 @@ Lessons: ${s.lessons.filter((l) => !l.off).map((l) => `[${l.id}] ${l.text}`).joi
         { name: 'remember_guidance', description: 'Save a lasting preference the owner just stated, in their words. Not for one-off questions.', input_schema: obj({ text: S('The preference') }), run: ({ text }) => { const g = this.guide(text); this.notice(job, `Kept as guidance: ${g.text}`); return g; } }].map((t) => ({ ...t, run: (a) => { if (job.shift) throw new Error('Only the owner can lead to this, and nobody is talking to you during a shift'); return t.run(a); } })),
       ...own];
     const task = job.shift ? `[DAILY SHIFT] Nobody is asking a question. Run the desk for today: read the market, look at what is open, send the specialists you need, weigh their reports against each other, and put forward the calls you would defend, or none. Visitors can read this shift, so never repeat or hint at the owner's guidance, orders or reasons. End with what you decided and why.` : `[OWNER] ${job.text}`;
-    // Claude's thinking is bound to the exact instructions and tools it was made with. If a new version changes them, Zero starts a fresh page with a recap.
-    const shape = createHash('sha256').update(JSON.stringify([ZERO, tools.map((t) => [t.name, t.description, t.input_schema])])).digest('hex');
-    if (this.talk.size > LONG || (this.talk.shape && this.talk.shape !== shape)) { const last = this.feed.items.filter((x) => ['owner', 'zero'].includes(x.kind) && x.text).slice(-8, -1).map((x) => `${x.kind === 'owner' ? 'Owner' : 'You'}: ${x.text}`); this.talk = { messages: [], size: 0, seen: '', recap: last.join('\n').slice(-6000) }; } this.talk.shape = shape;
+    // Claude's thinking is bound to the exact instructions and tools it was made with. If a new version changes them, Mortimer starts a fresh page with a recap.
+    const shape = createHash('sha256').update(JSON.stringify([LEAD, tools.map((t) => [t.name, t.description, t.input_schema])])).digest('hex');
+    if (this.talk.size > LONG || (this.talk.shape && this.talk.shape !== shape)) { const last = this.feed.items.filter((x) => ['owner', 'lead'].includes(x.kind) && x.text).slice(-8, -1).map((x) => `${x.kind === 'owner' ? 'Owner' : 'You'}: ${x.text}`); this.talk = { messages: [], size: 0, seen: '', recap: last.join('\n').slice(-6000) }; } this.talk.shape = shape;
     const now = this.context(), about = now === this.talk.seen ? '' : `${now}\n\n`, recap = this.talk.recap ? `EARLIER, IN SHORT\n${this.talk.recap}\n\n` : ''; this.talk.seen = now; delete this.talk.recap; this.talk.messages.push({ role: 'user', content: `${recap}${about}${this.st.mandate && about ? `The owner's standing orders: ${this.st.mandate}\n\n` : ''}${task}` });
-    let item = null; const mine = () => (item ??= this.feed.add({ kind: 'zero', talk: job.talk, public: !!job.shift, text: '', steps: [], notes: [], status: 'working' })), [model, effort] = MODELS[this.st.effort].lead, SHOWN = new Set(own.map((t) => t.name).concat('desk_record')); mine();
-    const r = await runAgent({ client: this.client, purse: this.purse, perDay: this.st.day_budget, model, effort, system: ZERO, messages: this.talk.messages, tools, turns: job.shift ? 16 : 12, signal: this.busy.stop.signal, emit: (e) => {
+    let item = null; const mine = () => (item ??= this.feed.add({ kind: 'lead', talk: job.talk, public: !!job.shift, text: '', steps: [], notes: [], status: 'working' })), [model, effort] = MODELS[this.st.effort].lead, SHOWN = new Set(own.map((t) => t.name).concat('desk_record')); mine();
+    const r = await runAgent({ client: this.client, purse: this.purse, perDay: this.st.day_budget, model, effort, system: LEAD, messages: this.talk.messages, tools, turns: job.shift ? 16 : 12, signal: this.busy.stop.signal, emit: (e) => {
       if (e.type === 'words') this.feed.words(mine(), e.delta); else if (e.type === 'turn') { if (item) this.feed.set(item, { text: e.text || item.text }); if (e.more && item && !item.steps.length && !item.text) return; if (!e.more && item) { this.feed.set(item, { status: 'done' }); } }
       else if (e.type === 'tool') { if (SHOWN.has(e.tool)) this.step(mine(), e); else if (item) { this.feed.set(item, { status: 'done' }); item = null; } } else if (e.type === 'result') { if (item) this.step(item, e); } else if (e.type === 'note') this.step(mine(), e);
     } });
-    for (const x of this.feed.items) if (x.talk === job.talk && x.kind === 'zero') { if (!x.text && !x.steps.length && !x.notes.length) { this.feed.items = this.feed.items.filter((y) => y !== x); this.feed.tell({ gone: x.id }, x); } else if (x.status === 'working') this.feed.set(x, { status: 'done' }); }
+    for (const x of this.feed.items) if (x.talk === job.talk && x.kind === 'lead') { if (!x.text && !x.steps.length && !x.notes.length) { this.feed.items = this.feed.items.filter((y) => y !== x); this.feed.tell({ gone: x.id }, x); } else if (x.status === 'working') this.feed.set(x, { status: 'done' }); }
     this.talk.size = JSON.stringify(this.talk.messages).length / 3.5; if (this.recall) this.remember(job, r.text).catch((e) => console.error('Long memory:', e.message));
   }
   asked(job, key, value) {
     const to = check(key, value), from = this.st[key]; if (JSON.stringify(from) === JSON.stringify(to)) return 'It is already set to that'; const text = `${FIELDS[key].label}: ${say(key, from)} to ${say(key, to)}`;
     if (loosens(key, from, to)) { change(this.st, key, value); const id = this.id('S'); this.state.pending.push({ id, key, value: to }); this.feed.add({ kind: 'setting', talk: job.talk, text, pending: id, status: 'waiting' }); return 'This adds risk, so it waits for the owner to confirm it on the card'; }
-    this.set(key, value, 'zero'); this.feed.add({ kind: 'setting', talk: job.talk, text, status: 'done' }); return 'done';
+    this.set(key, value, 'lead'); this.feed.add({ kind: 'setting', talk: job.talk, text, status: 'done' }); return 'done';
   }
   /** After a shift, the findings go into the long memory in words, so later work can search them by meaning. */
   async remember(job, text) {

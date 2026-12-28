@@ -1,12 +1,14 @@
-# Dalal Wasteland
+# Mortimer
 
-Sarpanch Zero runs a crypto trading desk after the end of the world. It is an AI agent you talk to. It sends a crew of specialists to work, reads their reports against each other, and brings you the few trades that survive. You approve, reject or change how it works.
+The humans left. The market didn't. Mortimer is the machine that kept it open: an AI agent who runs a crypto trading desk and answers to one human, you.
+
+You talk to Mortimer. It sends a crew of specialists to work, reads their reports against each other, and brings you the few trades that survive. You approve, reject, or change how the desk works.
 
 **This is not financial advice.** Nothing here can place an order, and it has no exchange account. Every call is followed on real prices afterwards and scored, approved or not.
 
 | Agent | Job | Instruments |
 | --- | --- | --- |
-| **Sarpanch Zero** | Leads, weighs the crew against each other, answers to you | Sends specialists, proposes calls, changes settings you ask for |
+| **Mortimer** | Leads, weighs the crew against each other, answers to you | Sends specialists, proposes calls, changes settings you ask for |
 | Fallout | Market regime | Trend, breadth, what followed the same conditions before |
 | Scar | Technical analysis | Charts, coin rankings, a rule tester on years of real candles |
 | Geiger | Bitcoin options | Volatility, skew, eight structures with a known largest loss |
@@ -24,7 +26,7 @@ Claude chooses every question, test and proposal, and decides who works on what.
 
 Code does the rest, and no agent can talk its way past it:
 
-- **Limits** (`src/settings.js`, `src/risk.js`): risk per call, across the book, in one coin, in options, and in a 25% fall of Bitcoin. A change that adds risk waits for the owner's own click, even when Sarpanch Zero was asked to make it.
+- **Limits** (`src/settings.js`, `src/risk.js`): risk per call, across the book, in one coin, in options, and in a 25% fall of Bitcoin. A change that adds risk waits for the owner's own click, even when Mortimer was asked to make it.
 - **Evidence**: no call without a tested rule, a priced option position, or a page the news search really returned. No odds far above what the test achieved.
 - **Arithmetic**: every price, size, stop, break-even and loss is computed from market data. The agents never write a number onto a call.
 - **Money** (`src/agent/money.js`): each AI request is priced from the tokens it used. There is a limit for the day and one for good.
@@ -39,7 +41,7 @@ The desk starts with 20 well-known rules. Most of them fail, and the page shows 
 
 ## What to be careful about
 
-- Option premiums are estimates worked out from published volatility, with trading costs added. They are not quotes. The volatility record starts in June 2023, so no option test here can prove much.
+- Option premiums are estimates worked out from published volatility, with trading costs added. They are not quotes. Against real Binance quotes from June to October 2023, the desk's buying price was about 7% dearer than the real one and its selling price about the same, so it errs against itself. The volatility record starts in June 2023, so no option test here can prove much.
 - Futures funding arrives in monthly files, so it can be weeks old. Every figure carries its date.
 - Prices are daily. This desk is not for trading within the day.
 
@@ -72,4 +74,6 @@ npm test
 
 ## How it fits together
 
-`server.js` serves the workspace and streams what happens. `src/agent/desk.js` holds the one ongoing conversation with Sarpanch Zero; each specialist it sends is a fresh agent with its own instruments (`src/agent/crew.js`, `src/agent/loop.js`). The market library runs in its own process (`src/worker.js`) and leaves when it has been quiet for ten minutes. Everything on the page, including the crown that lights up, comes from the real run.
+`server.js` serves the workspace and streams what happens. `src/agent/desk.js` holds the one ongoing conversation with Mortimer; each specialist it sends is a fresh agent with its own instruments (`src/agent/crew.js`, `src/agent/loop.js`). The market library runs in its own process (`src/worker.js`) and leaves when it has been quiet for ten minutes. Everything on the page, including the crown that lights up, comes from the real run.
+
+The desk is built on [Sprites](https://sprites.dev): the page wakes when someone opens it, stays awake while the crew is working, and sleeps again after. Claude and Pinecone are reached through Sprites connectors.

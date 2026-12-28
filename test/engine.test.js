@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'; import { test } from 'node:test'; import { join } from 'node:path';
-import { Purse, priceOf } from '../src/agent/money.js'; import { exit } from '../src/lab.js'; import { STRUCTURES, option, price, settle } from '../src/options.js'; import { book, follow, planCoin, planOption, record } from '../src/risk.js'; import { change, check, defaults, loosens } from '../src/settings.js'; import { SURFACE, market, temp } from './kit.js';
+import { Purse, priceOf } from '../src/agent/money.js'; import { exit } from '../src/lab.js'; import { STRUCTURES, option, price, settle } from '../src/options.js'; import { book, follow, planCoin, planOption, record } from '../src/risk.js'; import { change, check, defaults, loosens } from '../src/settings.js'; import { fromIndex } from '../src/data/vol.js'; import { SURFACE, market, temp } from './kit.js';
 
 const RULE = { stop_pct: 20, target_pct: 100, hold_days: 60 }, proven = (coin, grade = 'strong') => ({ grade, matches_now: [coin], rule: RULE }), st = (x = {}) => ({ ...defaults(), ...x });
 
@@ -39,3 +39,4 @@ test('AI spending is priced from real use, kept on disk, and stopped at both lim
   assert.ok(Math.abs(priceOf({ input_tokens: 1e6, output_tokens: 1e6 }, 'claude-sonnet-5-6') - 12) < 1e-9); assert.ok(Math.abs(priceOf({ server_tool_use: { web_search_requests: 3 } }, 'claude-sonnet-5-6') - 0.03) < 1e-9);
   const f = join(await temp(), 'purse.json'), p = new Purse(f, { total: 5 }); await Promise.all([p.add(1), p.add(1), p.add(1)]); assert.equal((await new Purse(f).read()).usd, 3); await p.check(4); await assert.rejects(p.check(3), { code: 'budget' }); await p.add(2); await assert.rejects(p.check(99), /whole AI budget/);
 });
+test('the old volatility index is brought down to what options near the price cost, once', () => { assert.deepEqual(fromIndex(50), { terms: { 30: [44, 0, 1.54] }, index: 50 }); });

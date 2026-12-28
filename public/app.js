@@ -23,7 +23,7 @@ function put(x) { const i = st.items.findIndex((q) => q.id === x.id); if (i < 0)
 // ---- conversation ----
 const near = () => { const s = $('scroll'); return s.scrollHeight - s.scrollTop - s.clientHeight < 140; };
 function draw(x) {
-  let el = $(`i-${x.id}`); const html = item(x, st, open.has(x.id)); if (!html) { el?.remove(); return; } if (x.kind === 'zero' && x.status === 'done' && !x.text && !x.steps?.length) { el?.remove(); return; }
+  let el = $(`i-${x.id}`); const html = item(x, st, open.has(x.id)); if (!html) { el?.remove(); return; } if (x.kind === 'lead' && x.status === 'done' && !x.text && !x.steps?.length) { el?.remove(); return; }
   if (!el) { el = document.createElement('article'); el.id = `i-${x.id}`; $('feed').append(el); } el.className = `it k-${x.kind} s-${x.status ?? 'done'} ${x.tone ? `t-${x.tone}` : ''} ${x.kind === 'call' ? 'call' : ''}`; const stay = view === 'talk' && sticky;
   if (el.html !== html) { const typed = el.querySelector('input[data-why]')?.value; el.html = html; el.innerHTML = html; if (typed) el.querySelector('input[data-why]').value = typed; plots(el); } if (stay) $('scroll').scrollTop = $('scroll').scrollHeight;
 }
@@ -35,26 +35,26 @@ function plots(root) {
 }
 
 // ---- frame ----
-const working = () => st.items.filter((x) => x.status === 'working' && (x.kind === 'run' || x.kind === 'zero'));
+const working = () => st.items.filter((x) => x.status === 'working' && (x.kind === 'run' || x.kind === 'lead'));
 function crew() {
-  const w = working(), by = Object.fromEntries(w.filter((x) => x.kind === 'run').map((x) => [x.who, x])), zero = w.some((x) => x.kind === 'zero');
-  $('crew').innerHTML = st.crew.map((c) => { const x = by[c.id], on = c.id === 'zero' ? zero || st.status.busy : !!x, s = x?.steps?.findLast((q) => q.state === 'working'); return `<li class="${on ? 'on' : ''} ${c.off ? 'off' : ''}" title="${esc(c.does)}"><i class="lamp"></i><b>${esc(c.name)}</b><span>${c.off ? 'Switched off' : x ? esc(s ? describe(s, st) : 'Working') : esc(c.job)}</span></li>`; }).join('');
+  const w = working(), by = Object.fromEntries(w.filter((x) => x.kind === 'run').map((x) => [x.who, x])), lead = w.some((x) => x.kind === 'lead');
+  $('crew').innerHTML = st.crew.map((c) => { const x = by[c.id], on = c.id === 'lead' ? lead || st.status.busy : !!x, s = x?.steps?.findLast((q) => q.state === 'working'); return `<li class="${on ? 'on' : ''} ${c.off ? 'off' : ''}" title="${esc(c.does)}"><i class="lamp"></i><b>${esc(c.name)}</b><span>${c.off ? 'Switched off' : x ? esc(s ? describe(s, st) : 'Working') : esc(c.job)}</span></li>`; }).join('');
   const own = Object.keys(by).filter((k) => !BLADES.includes(k)).length; eye.set({ seg: BLADES.map((k, i) => (by[k] ? 1 : i === 7 && own ? 0.6 : 0)), open: st.status.busy ? 1 : 0, heat: st.status.busy ? 1 : 0, big: empty() ? 1 : 0 });
 }
 const empty = () => !st.items.length;
 function chrome() {
   const due = st.calls.filter((c) => c.answer === null && c.status === 'waiting').length, tab = ([k, t]) => `<button data-go="${k}" class="${view === k ? 'on' : ''}" ${view === k ? 'aria-current="page"' : ''}>${t}${k === 'calls' && due ? `<em>${due}</em>` : ''}</button>`;
   $('nav').innerHTML = VIEWS.filter((v) => v[0] !== 'book').map(tab).join(''); $('tabs').innerHTML = VIEWS.map(tab).join(''); $('desk').dataset.view = view; $('desk').classList.toggle('empty', empty()); $('desk').classList.toggle('busy', st.status.busy);
-  $('say').innerHTML = empty() ? `<h1>The humans left.<br>The market didn’t.</h1><p>I am Sarpanch Zero. I keep a crew that reads charts, options, news, futures and blockchains, and I bring you what survives their arguments. You decide.</p>` : `<b>Sarpanch Zero</b><span>${st.status.busy ? (st.status.shift ? 'Holding the daily shift' : 'At work') : st.as_of ? `Idle. Knows prices up to ${day(st.as_of)}` : 'Idle'}</span>`;
+  $('say').innerHTML = empty() ? `<h1>The humans left.<br>The market didn’t.</h1><p>I am Mortimer. I keep a crew that reads charts, options, news, futures and blockchains, and I bring you what survives their arguments. You decide.</p>` : `<b>Mortimer</b><span>${st.status.busy ? (st.status.shift ? 'Holding the daily shift' : 'At work') : st.as_of ? `Idle. Knows prices up to ${day(st.as_of)}` : 'Idle'}</span>`;
   $('foot').innerHTML = st.owner ? `<p>AI today $${st.spend.day.toFixed(2)} of $${st.settings.day_budget}</p>` : '<p>You are watching someone else’s desk. Look all you like. You can test a rule. You can’t give orders.</p>';
   const box = $('ask'), was = $('words')?.value ?? '', focus = document.activeElement?.id === 'words';
-  const html = st.owner ? `${empty() || (!st.status.busy && st.items.length < 3) ? `<div class="suggest">${SUGGEST.map(([t, v], i) => `<button type="button" ${i === 0 ? 'data-shift' : `data-say="${esc(t)}"`}>${esc(t)}</button>`).join('')}</div>` : ''}<div class="box"><textarea id="words" rows="1" maxlength="4000" placeholder="${st.ready ? 'Speak.' : 'There is no Claude connector on this machine yet.'}" aria-label="Message Sarpanch Zero" ${st.ready ? '' : 'disabled'}></textarea>${st.status.busy ? '<button type="button" class="stop" data-do="stop">Stop</button>' : ''}<button class="send">Send</button></div>` : '<p class="watching">Only the owner gives orders here. <button type="button" class="plain" data-go="strategies">Test a rule on real prices</button></p>';
+  const html = st.owner ? `${empty() || (!st.status.busy && st.items.length < 3) ? `<div class="suggest">${SUGGEST.map(([t, v], i) => `<button type="button" ${i === 0 ? 'data-shift' : `data-say="${esc(t)}"`}>${esc(t)}</button>`).join('')}</div>` : ''}<div class="box"><textarea id="words" rows="1" maxlength="4000" placeholder="${st.ready ? 'Speak.' : 'There is no Claude connector on this machine yet.'}" aria-label="Message Mortimer" ${st.ready ? '' : 'disabled'}></textarea>${st.status.busy ? '<button type="button" class="stop" data-do="stop">Stop</button>' : ''}<button class="send">Send</button></div>` : '<p class="watching">Only the owner gives orders here. <button type="button" class="plain" data-go="strategies">Test a rule on real prices</button></p>';
   if (box.html !== html) { box.html = html; box.innerHTML = html; if ($('words')) { $('words').value = was; if (focus) $('words').focus(); grow(); } } crew();
 }
 const grow = () => { const t = $('words'); if (!t) return; t.style.height = 'auto'; t.style.height = `${Math.min(180, t.scrollHeight)}px`; };
 function pane() {
   const el = $('side'); if (!seeing) { el.innerHTML = side(st); return; } let html = '', title = '';
-  if (seeing.call) { const c = st.calls.find((q) => q.id === seeing.call); if (!c) { seeing = null; return pane(); } title = c.title; html = `<article class="call">${callCard(c, st, { full: true })}</article>`; } else { const x = st.items.find((q) => q.id === seeing.item), s = x?.steps?.find((q) => q.id === seeing.step); if (!s) { seeing = null; return pane(); } title = describe(s, st); html = `<p class="mono">${esc(x.name ?? 'Sarpanch Zero')}, ${clock(x.at)}</p>${evidence(s, st)}`; }
+  if (seeing.call) { const c = st.calls.find((q) => q.id === seeing.call); if (!c) { seeing = null; return pane(); } title = c.title; html = `<article class="call">${callCard(c, st, { full: true })}</article>`; } else { const x = st.items.find((q) => q.id === seeing.item), s = x?.steps?.find((q) => q.id === seeing.step); if (!s) { seeing = null; return pane(); } title = describe(s, st); html = `<p class="mono">${esc(x.name ?? 'Mortimer')}, ${clock(x.at)}</p>${evidence(s, st)}`; }
   const full = `<button class="plain back" data-close>Back to the book</button><h2>${esc(title)}</h2>${html}`; if (el.html !== full || !el.querySelector('.back')) { el.html = full; el.innerHTML = full; plots(el); }
 }
 function page() { const f = { calls: () => calls(st), strategies: () => strategies(st, ui), settings: () => settings(st, ui), book: () => side(st) }[view]; const el = $('page'); if (!f) { el.innerHTML = ''; el.html = ''; return; } const h = f(); if (el.html === h) return; if (el.contains(document.activeElement) && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName) && view !== 'strategies') { el.stale = true; return; } el.html = h; el.innerHTML = h; plots(el); }

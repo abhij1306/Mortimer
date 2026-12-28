@@ -1,4 +1,4 @@
-// The desk on a Sprite. The owner talks to Sarpanch Zero, watches the crew work, answers calls and changes settings.
+// The desk on a Sprite. The owner talks to Mortimer, watches the crew work, answers calls and changes settings.
 // Visitors can watch the shared shifts and test a rule on past prices. They can never cause an AI or search request.
 import { spawn } from 'node:child_process';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -33,17 +33,18 @@ const bare = ({ note, heard, examined, ...c }) => c;
 async function view(owner) {
   const s = desk.state, st = s.settings, last = market_as_of(), money = await purse.read();
   const crew = [...ROSTER, ...st.custom.map(({ id, name, job, does }) => ({ id, name, job, does, custom: true }))].map((c) => ({ ...c, off: st.crew_off.includes(c.id) || (c.id === 'options' && !st.options), can_switch: !!CREW[c.id] || !!c.custom }));
-  const common = { owner, status: desk.status(), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tries: desk.book.tries(today()), book: await bookNow(), record: s.record ?? null };
+  const common = { owner, status: desk.status(), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tries: desk.book.tries(today()), book: bookNow(), record: s.record ?? null };
   if (owner) return { ...common, ready: !!desk.client, settings: st, calls: s.calls, guidance: s.guidance.filter((g) => !g.off), lessons: s.lessons.filter((l) => !l.off), pending: s.pending, spend: { day: money.day, all: money.usd, total: money.total }, items: feed.items };
   const clean = scrubber(s), { account, mandate, crew_orders, custom, ...limits } = st;
   return { ...common, crew: clean(crew), strategies: clean(common.strategies), settings: { ...limits, crew_orders: {}, custom: [] }, calls: clean(s.calls.map(bare)), guidance: [], lessons: clean(s.lessons.filter((l) => !l.off && !fromOwner(l, s))), pending: [], items: clean(feed.items.filter((x) => x.public)) };
 }
 const market_as_of = () => desk.market_status?.as_of ?? desk.book.asOf ?? null;
-/** The state of the whole book is worked out by the market process, and kept until a call or limit changes. */
-let bookAt = { key: '', value: null };
-async function bookNow() {
-  const s = desk.state, key = JSON.stringify([s.calls.map((c) => [c.id, c.answer, c.status, c.now_pct]), s.settings, market_as_of()]); if (bookAt.key === key) return bookAt.value; if (!s.calls.length || desk.busy) return bookAt.value;
-  try { const [value, record] = await Promise.all([market.call('book', { calls: s.calls, settings: s.settings }, 60_000), market.call('record', { calls: s.calls }, 60_000)]); s.record = record; bookAt = { key, value }; } catch (e) { console.error('Book:', e.message); } return bookAt.value;
+/** The state of the whole book is worked out by the market process, which may take seconds to wake. The page gets the last answer at once and hears when a new one is in. */
+let counting = null;
+function bookNow() {
+  const s = desk.state, key = JSON.stringify([s.calls.map((c) => [c.id, c.answer, c.status, c.now_pct]), s.settings, market_as_of()]);
+  if (s.calls.length && s.book?.key !== key && !counting && !desk.busy) counting = Promise.all([market.call('book', { calls: s.calls, settings: s.settings }, 60_000), market.call('record', { calls: s.calls }, 60_000)]).then(async ([value, record]) => { s.record = record; s.book = { key, value }; await desk.keep(); feed.tell({ refresh: true }); }, (e) => console.error('Book:', e.message)).finally(() => { counting = null; });
+  return s.book?.value ?? null;
 }
 
 /** Live view. It closes itself once the crew has been quiet for a while, so an open tab does not keep the machine awake. */
