@@ -14,3 +14,5 @@ test('wrong codes never lock the owner out, and a new code ends the old one', as
   const { code: fresh } = await (await post('newcode', {}, { cookie: old })).json(); assert.notEqual(fresh, code); assert.equal(fresh.length, 24); assert.equal(await owner(old), false); assert.equal(await jar(code), undefined); assert.equal(await owner(await jar(fresh)), true);
 });
 test('every file the page asks for is served', async () => { const seen = new Set(), pull = async (f) => { if (seen.has(f)) return; seen.add(f); const r = await fetch(`${at}/${f}`); assert.equal(r.status, 200, f); for (const m of (await r.text()).matchAll(/^import .* from '\.\/([\w.]+)'/gm)) await pull(m[1]); }; await pull('app.js'); assert.ok(seen.size > 8); });
+test('a stranger can tempt him without costing AI, and gets no private path back', async () => {
+  const bad = await post('versions', { coin: '../x' }); assert.ok(bad.status >= 400 && bad.status < 500); assert.equal((await post('rounds')).status, 401); assert.equal((await post('retell', { talk: 'X1' })).status, 401); const v = await (await post('view')).json(); assert.deepEqual(Object.keys(v.pulls).sort(), ['maybe', 'nah', 'no']); });

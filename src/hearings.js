@@ -1,6 +1,6 @@
 // Visitors can ask the crew to hear a trade. They never cause an AI request themselves: asks are counted, and the desk hears the most wanted one after its daily shift.
 // An ask holds a coin and two numbers and no words, so nobody can slip an instruction to the agents.
-export const HOLDS = [7, 14, 30, 60, 90, 180], STOPS = [5, 8, 10, 15, 20, 25, 30, 40];
+import { HOLDS, STOPS } from './ghosts.js';
 const DAYS = 21, MOST = 300, key = (a) => `${a.coin}-${a.hold}-${a.stop}`;
 /** Adds one ask. `who` is a fingerprint kept in memory for the day only, so one person counts once per trade. */
 export function ask(state, a, who, seen, today) {

@@ -6,9 +6,11 @@ You tell Mortimer what you want in your own words: "Bitcoin feels weak. Find me 
 
 You can step in while they work and it changes course. You can approve a trade, reject it or argue with it; if your argument holds, it cuts or withdraws the trade, and it remembers what you told it. Anything Settings can do, you can also just ask for.
 
-Visitors don't give orders, so they watch a real recorded run in four steps: he plans, they dig, they argue, the verdict. It is marked as recorded and sped up. They can also bring a trade of their own in plain words ("Should I buy Dogecoin for two months?"). Code, not a model, reads it, finds every past day that looked the same, and answers with the odds, the reasons against it and what would have to change first (`public/plain.js`, `src/ghosts.js`, `src/why.js`).
+Visitors meet him as a neon slot machine that talks them out of it. Pull, and it deals a random trade on a real coin. Or type one: "Should I buy Dogecoin for two months?" A hundred bulbs light up, red for every past trade in a hundred that lost, and Mortimer says NO, NAH or, now and then, MAYBE. "Talk him into it" makes him try 48 versions of the same trade. Every number is worked out by code from past prices (`public/plain.js`, `src/ghosts.js`, `src/why.js`); his jokes are written ahead by the model, and a line with a number he wasn't given is thrown away (`src/agent/mouth.js`).
 
-![A recorded run: five agents at work, each with what it is doing and what it found](docs/mortimer.jpg)
+Behind the door are the fights: real runs his crew did, retold one speaker at a time, with the full record one press away.
+
+![Mortimer's front page: a neon sign, three reels and a red button](docs/mortimer.jpg)
 
 **This is not financial advice.** Nothing here can place an order, and it has no exchange account. Every call is followed on real prices afterwards and scored, approved or not.
 

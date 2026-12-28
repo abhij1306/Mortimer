@@ -1,7 +1,6 @@
 // A run on stage: Mortimer plans, his agents dig, they argue, a human decides. Recorded runs play back what really happened, sped up; a live one follows the crew.
 import { clock, day, esc, prose } from './dom.js';
 import { callCard, describe, opening, VIEW } from './feed.js';
-import { form } from './grave.js';
 import { jobOf, named } from './terms.js';
 
 const STEPS = ['He plans', 'They dig', 'They argue', 'The verdict'], PLAN = 6000, DIG = 26_000, REST = 2500, CLASH = 11_000, BORING = new Set(['file_report', 'file_verdict', 'file_lessons', 'recall_past', 'desk_record']);
@@ -39,7 +38,7 @@ function clash(s, st) {
 let on = null; // the run being played: { key, s, t, step, playing }
 /** The stage as a visitor finds it. Only what changes while it plays is touched later, by `show`. */
 export function stage(st, ui) {
-  const r = pick(st, ui.watch); if (!r) return `<section class="stage empty"><h2>Nothing to watch yet</h2><p>The agents have not worked in public so far.</p></section>${ask(st, ui)}`;
+  const r = pick(st, ui.watch); if (!r) return `<section class="stage empty"><h2>Nothing to watch yet</h2><p>The agents have not worked in public so far.</p></section>`;
   const s = script(r, st), key = r.talk; if (on?.key !== key) on = { key, t: 0, playing: !calm.matches, step: 0 }; on.s = s; on.st = st; const others = runs(st).filter((x) => x.crew.length > 1).slice(0, 6);
   const plan = s.first?.text ? prose(opening(s.first.text, 260)) : `Sends ${s.cast.map((c) => esc(c.x.name)).filter((x, i, a) => a.indexOf(x) === i).join(', ').replace(/, ([^,]+)$/, ' and $1')}.`, looked = (s.first?.steps ?? []).filter((q) => !BORING.has(q.tool));
   return `<section class="stage" id="stage" data-step="0"><header>${s.live ? '<span class="rec live">Live now</span>' : `<span class="rec">Recorded</span><span>${day(s.head.at)}, ${clock(s.head.at)}. A real run, sped up.</span>`}</header>
@@ -48,9 +47,8 @@ export function stage(st, ui) {
   <div class="scene s1">${s.step ? `<div class="cut" id="cut" ${s.live ? '' : 'hidden'}><p class="order"><b>The owner steps in</b>${esc(s.step.text)}</p>${s.step.back ? `<p class="back"><b>Mortimer</b> ${prose(opening(s.step.back, 190))}</p>` : ''}</div>` : ''}<ul class="cast n${Math.min(6, s.cast.length)}">${s.cast.map((c, i) => `<li data-cast="${i}">${`<header>${face(c.x.who, c.x.name, c.x.job)}<i class="lamp"></i></header>`}<p></p><footer></footer></li>`).join('')}</ul></div>
   <div class="scene s2">${clash(s, st)}</div>
   <div class="scene s3">${s.last?.text ? `<div class="boss"><h3>Mortimer</h3><p>${prose(opening(s.last.text.replace(/\*\*/g, ''), s.call || s.ruling ? 330 : 700))}</p></div>` : ''}${s.call ? `<article class="call">${callCard(s.call, st, { brief: true })}</article>` : ''}${s.ruling ? `<p class="ruled r-${esc(s.ruling.ruling)}">${esc(s.ruling.headline)}</p>` : ''}</div>
-  <div class="deck">${s.live ? '' : '<button class="yes" data-play>Pause</button>'}<button class="plain" data-read="${esc(key)}">Read every word</button>${others.length > 1 ? `<label>Another run<select data-watch>${others.map((x) => `<option value="${esc(x.talk)}" ${x.talk === key ? 'selected' : ''}>${day(x.head.at).replace(/ \d+$/, '')}, ${clock(x.head.at)}: ${x.head.kind === 'hearing' ? esc(x.head.name) : x.items.some((q) => q.kind === 'call') ? 'one idea' : x.items.some((q) => q.during) ? 'the owner steps in' : 'no trade'}</option>`).join('')}</select></label>` : ''}</div></section>${ask(st, ui)}`;
+  <div class="deck">${s.live ? '' : '<button class="yes" data-play>Pause</button>'}<button class="plain" data-read="${esc(key)}">Read every word</button>${others.length > 1 ? `<label>Another run<select data-watch>${others.map((x) => `<option value="${esc(x.talk)}" ${x.talk === key ? 'selected' : ''}>${day(x.head.at).replace(/ \d+$/, '')}, ${clock(x.head.at)}: ${x.head.kind === 'hearing' ? esc(x.head.name) : x.items.some((q) => q.kind === 'call') ? 'one idea' : x.items.some((q) => q.during) ? 'the owner steps in' : 'no trade'}</option>`).join('')}</select></label>` : ''}</div></section>`;
 }
-const ask = (st, ui) => `<section class="try"><h2>Bring him a trade of your own</h2>${form(st, ui)}</section>`;
 
 const starts = [0, PLAN, PLAN + DIG + REST, PLAN + DIG + REST + CLASH], END = starts[3];
 /** Draws one moment. */

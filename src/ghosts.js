@@ -63,6 +63,13 @@ export function lookalikes(m, { coin, stop = 15, hold = 30, rules = [] }) {
   return { coin: s, name: m.names[s] ?? s, price: sig(m.data[s].at(-1).c), as_of: lastDay, stop: exits.stop_pct, hold: exits.hold_days, looks_like: use.map((k) => facts[k]), left_out: [0, 1, 2, 3].filter((k) => !use.includes(k)).map((k) => facts[k]), ...r, bitcoin_same_days_pct: round(mean(beside)), verdict, ...today };
 }
 
+/** Talk him into it: the same purchase in every length and with every exit on the page. Trying this many and keeping the best is how people fool themselves, so the count goes with the answer. */
+export const HOLDS = [7, 14, 30, 60, 90, 180], STOPS = [5, 8, 10, 15, 20, 25, 30, 40];
+export function versions(m, { coin }) {
+  const all = []; let r; for (const hold of HOLDS) for (const stop of STOPS) { r = lookalikes(m, { coin, stop, hold }); all.push({ hold, stop, past: r.past, lost: 100 - r.won_pct, average_pct: r.average_pct, bitcoin_pct: r.bitcoin_same_days_pct, ok: r.verdict === 'breathing' }); }
+  const over = (x) => x.average_pct - (r.coin === 'BTC' ? 0 : x.bitcoin_pct), best = [...all].sort((a, b) => b.ok - a.ok || over(b) - over(a))[0]; return { coin: r.coin, name: r.name, listed: r.listed, all, ok: all.filter((x) => x.ok).length, best };
+}
+
 /** Every past trade under one of the desk's own rules, for the card of a call. */
 export function ofRule(m, { rule, built }) {
   const r = testRule(m.data, rule, 1, { all: true, built }); const trades = r.all.filter((t) => t.i >= 0); if (!trades.length) throw new Error('No past trades'); return { stop: r.rule.stop_pct, hold: r.rule.hold_days, target: r.rule.target_pct, as_of: m.asOf, ...tell(m.data, m.names, trades, m.asOf) };

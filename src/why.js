@@ -24,5 +24,9 @@ export function why(r, { kept = [], out = [] } = {}) {
   if (r.won_pct >= 50) good.push(`${r.won_pct} of 100 trades like this made money.`);
   // Alike days say one thing and a rule he trusts says another: that is a split, and he says so.
   const split = r.verdict === 'doubtful' && meets.some((k) => k.grade === 'strong');
-  return { ...(split ? { split } : {}), against: against.slice(0, 4), good, change: change.slice(0, 3) };
+  const signs = []; if (!r.listed) signs.push({ big: 'Too small', text: 'Not one of the 40 most traded coins. He won’t touch it.' });
+  if (meets.length) signs.push({ big: `${meets.length} of ${kept.length}`, text: `of his rules like${meets.length === 1 ? 's' : ''} it today.`, good: true }); if (hit >= 30) signs.push({ big: `${hit} in 100`, text: `fell ${r.stop}% and got sold at a loss. Usually by day ${r.stop_day}.` });
+  if (!btc && Number.isFinite(r.bitcoin_same_days_pct)) signs.push(r.average_pct <= r.bitcoin_same_days_pct ? { big: s(r.average_pct), text: `is the average result. Bitcoin on the same days: ${s(r.bitcoin_same_days_pct)}.` } : { big: s(r.average_pct), text: `on average, against ${s(r.bitcoin_same_days_pct)} for Bitcoin on the same days.`, good: r.average_pct > 0 });
+  if (r.listed && kept.length && !meets.length) signs.push({ big: `0 of ${kept.length}`, text: 'of his rules would buy it today.' }); if (r.collapsed >= 3) signs.push({ big: `${r.collapsed} coins`, text: 'looked just like this, then lost 90%.' });
+  return { ...(split ? { split } : {}), signs: signs.slice(0, 4), against: against.slice(0, 4), good, change: change.slice(0, 3) };
 }

@@ -6,7 +6,7 @@ import { candle, dayOf, list as archive, numOf, pool, positioning, put, rows } f
 import { refreshChain } from './data/chain.js';
 import { refreshVol } from './data/vol.js';
 import { forge, lay } from './forge.js';
-import { lookalikes, ofRule } from './ghosts.js';
+import { lookalikes, ofRule, versions } from './ghosts.js';
 import { MEASURES, chart, newest, readRule, sig, testRule, together, trade } from './lab.js';
 import { STRUCTURES, pastOdds, price, termAt, testStructure } from './options.js';
 
@@ -99,6 +99,8 @@ export class Market {
 
   /** What became of past trades that looked the same on their first day. */
   async ghosts({ code, ...a }) { return a.rule ? ofRule(this, { ...a, built: await this.tools(code) }) : lookalikes(this, a); }
+
+  versions(a) { return versions(this, a); }
 
   // ---- options ----
   surface() { const days = Object.keys(this.vol.days).filter((d) => !this.vol.days[d].index).sort(), d = last(days); if (!d) throw new Error('There is no option volatility on this machine'); if (numOf(this.asOf) - numOf(d) > 4) throw new Error(`The newest option volatility is from ${d}, too old to use`); return [d, this.vol.days[d]]; }

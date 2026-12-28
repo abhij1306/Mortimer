@@ -7,7 +7,7 @@ const HOLDS = [[7, 'a week'], [14, 'two weeks'], [30, 'a month'], [60, 'two mont
 const also = (list, v, say) => (list.some((x) => x[0] === v) ? list : [...list, [v, say(v)]].sort((a, b) => a[0] - b[0]));
 /** A coin outside the forty most traded is added to the list once somebody asks for it. */
 const also2 = (list, coin, r) => (list.some(([c]) => c === coin) ? list : [...list, [coin, r?.coin === coin ? r.name : coin]]);
-const WORD = { buried: 'No.', doubtful: 'I doubt it.', breathing: 'Maybe.', split: 'Maybe.' };
+const WORD = { buried: 'No.', doubtful: 'Nah.', breathing: 'Maybe.', split: 'Maybe.' };
 
 const verdict = (r) => (r.why?.split ? 'split' : r.verdict);
 const LINE = (r) => (r.ref ? (r.average_pct > 0 && r.middle_pct <= 0 ? 'A few big winners pay for everyone else.' : '') : { buried: 'I would not bring this to my owner.', doubtful: r.months < 12 ? 'Too few moments in history to call it anything.' : r.average_pct > 0 && r.middle_pct <= 0 ? 'A few lucky ones carry the rest.' : 'You would have done as well just holding Bitcoin.', breathing: 'Good odds in the past. Not a promise.', split: 'One of his best rules likes it, days like today do not.' }[verdict(r)]);

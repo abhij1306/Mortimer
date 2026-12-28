@@ -1,5 +1,7 @@
 // The desk: one ongoing conversation between the owner and Mortimer, who sends specialists to work and puts calls in front of the owner.
 // The same agent runs the daily shift and answers a question at midnight. Code holds the limits, the arithmetic, the settings and the record.
+import { coinLines, honest, retell } from './mouth.js';
+import { scrubber } from '../privacy.js';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { MEASURES } from '../lab.js';
@@ -24,6 +26,7 @@ const COINS = A(S('Coin symbol, like ETH'), 'Coins', 5);
 
 /** Visitors may watch runs and hearings. Once the owner speaks in one, it is theirs alone until they share it. */
 const seen = (job) => !!((job?.shift && !job.said?.length) || job?.hearing);
+const plainly = (t, n = 700) => cut(String(t ?? '').replace(/\*\*/g, ''), n);
 export class Desk {
   constructor({ dir = 'data', client, purse, market, feed, recall = null, web = null }) { Object.assign(this, { dir, client, purse, market, feed, recall, web, queue: [], busy: null, state: fresh(), talk: { messages: [], size: 0, seen: '' }, searched: {} }); this.book = new Strategies(`${dir}/strategies.json`, market); }
   async open() {
@@ -54,7 +57,7 @@ export class Desk {
   async run() {
     if (this.busy) return; const job = this.queue.shift(); if (!job) return; this.busy = Object.assign(job, { stop: new AbortController(), said: [], listening: !job.hearing }); this.tellStatus();
     const before = { n: this.talk.messages.length, seen: this.talk.seen };
-    try { await this.ready(job); if (job.shift) await this.review(job); await this.lead(job); if (job.shift && this.st.hearings) this.next = wanted(this.state, utc()); } catch (e) {
+    try { await this.ready(job); if (job.shift) await this.review(job); await this.lead(job); if (job.shift && this.st.hearings) this.next = wanted(this.state, utc()); if (seen(job)) await this.retell(job.talk).catch((e) => console.error('Retelling:', e.message)); } catch (e) {
       if (job.hearing) drop(this.state, job.hearing.coin); // a trade that can't be heard doesn't block the ones behind it
       if (job.shift) this.state.last_shift = null; // the alarm may try once more
       this.talk.messages.length = before.n; this.talk.seen = before.seen; // an unfinished exchange can't be continued, so it is taken back out of Mortimer's memory
@@ -63,6 +66,21 @@ export class Desk {
     }
     await this.keep(); const next = this.next; this.next = null; if (next) await this.hear(next).catch((e) => { drop(this.state, next.coin); console.error('Hearing:', e.message); }); // still busy here, so the alarm doesn't take the gap for the end
     this.busy = null; this.tellStatus(); this.run();
+  }
+  // ---- his mouth ----
+  /** Mortimer looks at every coin on the desk and writes one line about each. One request to the model for all of them. */
+  async rounds({ redo = [] } = {}) {
+    if (this.busy) throw new Error('The crew is working. Try again when they are done'); const m = (op, a) => this.market.call(op, a), coins = this.state.coins ?? [], trusted = this.book.all.filter((t) => t.trial?.stands && !['retired', 'against'].includes(t.grade_now)), facts = [];
+    for (let i = 0; i < coins.length; i += 5) { const five = coins.slice(i, i + 5).map(([c]) => c), charts = await m('chart', { coins: five }).catch(() => ({})); for (const c of five) { const g = await m('ghosts', { coin: c, stop: 15, hold: 30 }).catch(() => null), q = charts[c] ?? {}; if (g) facts.push({ coin: c, name: g.name, past_lookalikes: g.won_pct < 40 ? 'most lost money' : g.won_pct <= 60 ? 'about half lost money' : 'most made money', his_rules: trusted.filter((t) => t.matches_now?.includes(c)).length, moves_a_day_pct: g.daily_pct, change_1_month_pct: q.change_1m, change_1_year_pct: q.change_1y, below_its_year_high_pct: q.below_year_high, worst_day_this_year_pct: q.worst_day }); } }
+    const old = this.state.lines?.by ?? {}, kept = Object.fromEntries(facts.filter((f) => old[f.coin] && !redo.includes(f.coin) && honest(old[f.coin], f)).map((f) => [f.coin, old[f.coin]])), facing = facts.filter((f) => !kept[f.coin]); // a line whose numbers still hold is not paid for twice
+    const lines = { ...kept, ...(facing.length ? await coinLines({ facts: facing, ...this.voice() }) : {}) }; this.state.lines = { on: utc(), as_of: this.book.asOf, by: lines }; await this.keep(); this.feed.tell({ refresh: true }); return { lines: Object.keys(lines).length };
+  }
+  voice() { const [model, effort] = MODELS[this.st.effort].crew; return { client: this.client, purse: this.purse, perDay: this.st.day_budget, model, effort }; }
+  /** His own short telling of a finished run, for visitors. Only what they may read goes in. */
+  async retell(talk) {
+    const items = this.feed.items.filter((x) => x.talk === talk && x.public); if (!items.some((x) => x.kind === 'run')) throw new Error('There is no public run like that'); const names = { lead: 'Mortimer, that is you' }, call = items.find((x) => x.kind === 'call'), c = call && this.state.calls.find((x) => x.id === call.call), head = items[0];
+    for (const x of items) if (x.kind === 'run') names[x.who] = `${x.name}, ${x.job}`; const run = { asked: head.kind === 'hearing' ? `A visitor asks about ${head.text}` : head.kind === 'shift' ? 'Find a trade worth the risk, or say there is none' : head.text, what_happened: items.slice(1).flatMap((x) => (x.kind === 'owner' ? [{ the_owner_steps_in: x.text }] : x.kind === 'lead' && x.text ? [{ who: 'lead', said: plainly(x.text, 1200) }] : x.kind === 'run' && x.report ? [{ who: x.who, asked_to: plainly(x.task, 300), found: plainly(x.report.headline ?? x.report.objection), view: x.report.view ?? x.report.verdict, more: plainly(x.report.report ?? x.report.objection, 900) }] : [])), ...(c ? { trade_put_to_the_owner: { buy: c.name, why: plainly(c.why, 400), against: plainly(c.objection, 400), chance_of_profit_pct: c.odds, may_lose_pct: c.risk_pct, may_make_pct: c.gain_pct } } : { outcome: 'No trade was put to the owner' }) };
+    const show = await retell({ run: scrubber(this.state)(run), names, ...this.voice() }); if (!c) show.verdict = 'NO'; this.state.shows = { ...(this.state.shows ?? {}), [talk]: { ...show, on: utc() } }; for (const k of Object.keys(this.state.shows).slice(0, -30)) delete this.state.shows[k]; await this.keep(); this.feed.tell({ refresh: true }); return show;
   }
   tellStatus() { this.feed.tell({ status: this.status() }); }
   status() { return { busy: !!this.busy, shift: !!this.busy?.shift, hearing: this.busy?.hearing?.name ?? null, waiting: this.queue.length }; }

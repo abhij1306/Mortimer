@@ -18,7 +18,7 @@ import { why } from './src/why.js';
 
 const DATA = process.env.DATA || 'data', PORT = +(process.env.PORT || 8080), bad = (m, code = 400) => Object.assign(new Error(m), { http: code }), today = () => new Date().toISOString().slice(0, 10), sha = (s) => createHash('sha256').update(String(s)).digest();
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
-const FILES = new Set(['index.html', 'style.css', 'app.js', 'feed.js', 'views.js', 'charts.js', 'grave.js', 'plain.js', 'terms.js', 'today.js', 'stage.js', 'eye.js', 'dom.js', 'fonts/shoulders.woff2', 'fonts/martian.woff2', 'fonts/archivo.woff2']);
+const FILES = new Set(['index.html', 'style.css', 'app.js', 'feed.js', 'views.js', 'charts.js', 'grave.js', 'plain.js', 'terms.js', 'today.js', 'stage.js', 'show.js', 'eye.js', 'dom.js', 'fonts/shoulders.woff2', 'fonts/martian.woff2', 'fonts/archivo.woff2']);
 await mkdir(DATA, { recursive: true });
 /** The owner's code is made once and kept in a file only this machine's user can read. */
 let CODE = process.env.OWNER_CODE || (await readFile(`${DATA}/owner-code`, 'utf8').then((s) => s.trim(), async () => { const c = randomBytes(12).toString('hex'); await writeFile(`${DATA}/owner-code`, c, { mode: 0o600 }); return c; }));
@@ -47,7 +47,7 @@ const bare = ({ note, heard, examined, ...c }) => c;
 async function view(owner) {
   const s = desk.state, st = s.settings, last = market_as_of(), money = await purse.read();
   const crew = [...ROSTER, ...st.custom.map(({ id, name, job, does }) => ({ id, name, job, does, custom: true }))].map((c) => ({ ...c, off: st.crew_off.includes(c.id) || (c.id === 'options' && !st.options), can_switch: !!CREW[c.id] || !!c.custom }));
-  const common = { owner, next_shift: alarm.fault ? null : next(st), alarm_fault: owner ? alarm.fault : null, status: desk.status(), docket: docket(s), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tools: desk.book.tools, coins: s.coins ?? [], tries: desk.book.tries, book: bookNow(), record: s.record ?? null, past: s.past?.value ?? null, option_board: s.option_board?.value ?? null };
+  const common = { owner, next_shift: alarm.fault ? null : next(st), alarm_fault: owner ? alarm.fault : null, status: desk.status(), docket: docket(s), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tools: desk.book.tools, coins: s.coins ?? [], tries: desk.book.tries, book: bookNow(), record: s.record ?? null, past: s.past?.value ?? null, option_board: s.option_board?.value ?? null, lines: s.lines ?? null, shows: s.shows ?? {}, pulls: s.pulls ?? { no: 0, nah: 0, maybe: 0 } };
   if (owner) return { ...common, items: feed.items.map(thin), ready: !!desk.client, settings: st, calls: s.calls, hearings: s.hearings ?? [], guidance: s.guidance.filter((g) => !g.off), lessons: s.lessons.filter((l) => !l.off), pending: s.pending, spend: { day: money.day, all: money.usd, total: money.total } };
   const clean = scrubber(s), { account, mandate, day_budget, crew_orders, custom, ...limits } = st, { account: f1, mandate: f2, day_budget: f3, ...fields } = FIELDS;
   return { ...common, fields, crew: clean(crew), strategies: clean(common.strategies), tools: clean(common.tools), settings: { ...limits, crew_orders: {}, custom: [] }, calls: clean(s.calls.map(bare)), hearings: clean(s.hearings ?? []), guidance: [], lessons: clean(s.lessons.filter((l) => !l.off && !fromOwner(l, s))), pending: [], items: clean(feed.items.filter((x) => x.public).map(thin)) };
@@ -81,7 +81,7 @@ async function tryRule(given) {
   try { const r = await market.call('test', { rule, tries: desk.book.tries + 1 }, 90_000); if (seen.size > 300) seen.delete(seen.keys().next().value); seen.set(key, r); return r; } finally { tests.waiting--; }
 }
 /** The graveyard: past trades that looked like the one given, or every past trade under one of the desk's rules. Prices only, no AI. */
-const graves = new Map(), digs = { day: '', n: 0, waiting: 0 }, WHY = 1, graveKey = (ask) => JSON.stringify([ask, market_as_of(), METHOD, WHY, kept().length]);
+const pulled = { day: '', by: new Map() }, graves = new Map(), digs = { day: '', n: 0, waiting: 0 }, WHY = 2, graveKey = (ask) => JSON.stringify([ask, market_as_of(), METHOD, WHY, kept().length]);
 /** The rules he still trusts. */
 const kept = () => desk.book.all.filter((t) => t.trial?.stands && !['retired', 'against'].includes(t.grade_now));
 /** Past trades that looked like this one, and what he makes of them. The words are put together by code. */
@@ -119,6 +119,15 @@ const OPEN = {
   view: (_, owner) => { digAhead(); walkAhead(); betAhead(); return view(owner); },
   test: ({ rule }) => tryRule(rule),
   // Whoever tests one trade usually tries another, so the prices are loaded behind the first answer. Someone who only watches doesn't cost that memory.
+  async pull(a, owner, who) {
+    const r = await OPEN.dig({ coin: a.coin, stop: a.stop, hold: a.hold }); if (pulled.day !== today()) Object.assign(pulled, { day: today(), by: new Map() }); const n = (pulled.by.get(who) ?? 0) + 1; pulled.by.set(who, n);
+    if (n <= 40) { const p = (desk.state.pulls ??= { no: 0, nah: 0, maybe: 0 }); p[!r.listed || r.verdict === 'buried' ? 'no' : r.why.split || r.verdict === 'breathing' ? 'maybe' : 'nah']++; clearTimeout(pulled.t); pulled.t = setTimeout(() => desk.keep().catch(() => {}), 4000); } return { ...r, paths: undefined, pulls: desk.state.pulls };
+  },
+  /** Every version of the same trade, worked out once a day for a coin. */
+  async versions({ coin }) {
+    const c = String(coin ?? '').trim().toUpperCase().slice(0, 24), key = `V ${c} ${market_as_of()}`; if (graves.has(key)) return graves.get(key); if (digs.waiting >= 6) throw bad('Too many people are begging him at once. Try again in a moment', 503); if (digs.day !== today()) Object.assign(digs, { day: today(), n: 0 }); if ((digs.n += 5) > 600) throw bad('Enough begging for one day. Come back tomorrow', 429); digs.waiting++;
+    try { const r = await market.call('versions', { coin: c }, 60_000).catch((e) => { throw bad(e.message); }); graves.set(key, r); return r; } finally { digs.waiting--; }
+  },
   dig: (a) => { if (!market.p && desk.state.coins) market.call('status', {}, 60_000).catch(() => {}); return dig(a); },
   step({ item, step }, owner) { const x = feed.items.find((q) => q.id === item && (owner || q.public)), s = x?.steps?.find((q) => q.id === step); if (!s) throw bad('That step is gone'); return owner ? s : scrubber(desk.state)(s); },
   async ask(a, _, who) { let n; try { n = ask(desk.state, a, who, asked, today()); } catch (e) { throw bad(e.message); } await desk.keep(); feed.tell({ refresh: true }); return { n }; },
@@ -139,6 +148,8 @@ const OWNER = {
   async guide({ text }) { const g = desk.guide(text); await desk.keep(); return g; },
   forget: ({ id }) => desk.forget(id),
   async newcode() { if (process.env.OWNER_CODE) throw bad('This desk takes its code from its settings'); return { code: await renewCode() }; },
+  async rounds({ redo }) { await mind(); return desk.rounds({ redo: Array.isArray(redo) ? redo.map(String) : [] }); },
+  async retell({ talk }) { await mind(); return desk.retell(String(talk)); },
   async share({ talk, on }) { desk.share(String(talk), on === true); },
 };
 const body = async (req) => { let s = ''; for await (const c of req) { s += c; if (s.length > 20_000) throw bad('Too long', 413); } try { return JSON.parse(s || '{}'); } catch { throw bad('Unreadable request'); } };

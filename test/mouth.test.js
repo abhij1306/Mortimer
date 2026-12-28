@@ -1,0 +1,9 @@
+import assert from 'node:assert/strict'; import { test } from 'node:test';
+import { coinLines, honest, retell } from '../src/agent/mouth.js'; import { claude } from './kit.js';
+const purse = { check() {}, spend() {}, add() {}, charge() {} }, run = (script) => ({ client: claude(script), purse, perDay: 1, model: 'claude-sonnet-5-6', effort: 'low' });
+test('a number in a line must come from what he was given', () => {
+  const f = { coin: 'DOGE', change_1_year_pct: -61.2, his_rules: 3 }; assert.ok(honest('Down 61% in a year.', f)); assert.ok(honest('No numbers here.', f)); assert.ok(!honest('Down 45% in a year.', f)); assert.ok(honest('Up 2,202% somehow.', { up: 2202.4 })); });
+test('lines with made-up numbers are sent back or dropped', async () => {
+  const facts = ['A', 'B', 'C'].map((coin) => ({ coin, change_1_year_pct: -50 })); const out = await coinLines({ facts, ...run([{ calls: [['file_lines', { lines: [{ coin: 'A', line: 'Fell 77% this year.' }] }]] }, { calls: [['file_lines', { lines: [{ coin: 'A', line: 'Fell 77% this year.' }, { coin: 'B', line: 'Fell 50% this year.' }, { coin: 'Z', line: 'Nobody asked.' }] }]] }]) }); assert.deepEqual(out, { B: 'Fell 50% this year.' }); });
+test('a retelling keeps only lines the record backs', async () => {
+  const b = (says) => ({ who: 'lead', says }), show = await retell({ run: { odds: 42 }, names: { lead: 'Mortimer' }, ...run([{ calls: [['file_show', { beats: [b('Go and look.'), b('It won 99 times.'), b('Nothing there.'), b('My odds: 42%.')], verdict: 'NO', closing: 'Lost 13 ways.' }]] }, { calls: [['file_show', { beats: [b('Go and look.'), b('It won 99 times.'), b('Nothing there.'), b('My odds: 42%.')], verdict: 'NO', closing: 'Lost 13 ways.' }]] }]) }); assert.equal(show.beats.length, 3); assert.equal(show.closing, ''); });
