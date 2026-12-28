@@ -6,7 +6,8 @@ import { createServer } from 'node:http';
 import { extname } from 'node:path';
 import { openClaude } from './src/agent/claude.js';
 import { CREW, ROSTER } from './src/agent/crew.js';
-import { left } from './src/agent/door.js';
+import { left, pocket } from './src/agent/door.js';
+import { TALK, TALK_MOST, answer } from './src/agent/expert.js';
 import { openDesk } from './src/agent/open.js';
 import { next, setAlarm } from './src/alarm.js';
 import { Awake } from './src/awake.js';
@@ -16,11 +17,12 @@ import { fromOwner, scrubber } from './src/privacy.js';
 import { FIELDS } from './src/settings.js';
 import { METHOD } from './src/strategies.js';
 import { offers } from './src/offer.js';
+import { Visitors } from './src/visitors.js';
 import { why } from './src/why.js';
 
 const DATA = process.env.DATA || 'data', PORT = +(process.env.PORT || 8080), bad = (m, code = 400) => Object.assign(new Error(m), { http: code }), today = () => new Date().toISOString().slice(0, 10), sha = (s) => createHash('sha256').update(String(s)).digest();
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
-const FILES = new Set(['index.html', 'style.css', 'app.js', 'feed.js', 'views.js', 'charts.js', 'grave.js', 'plain.js', 'rule.js', 'terms.js', 'today.js', 'stage.js', 'show.js', 'deeds.js', 'eye.js', 'dom.js', 'fonts/shoulders.woff2', 'fonts/martian.woff2', 'fonts/archivo.woff2']);
+const FILES = new Set(['index.html', 'style.css', 'app.js', 'feed.js', 'views.js', 'charts.js', 'grave.js', 'plain.js', 'rule.js', 'terms.js', 'today.js', 'stage.js', 'show.js', 'deeds.js', 'talk.js', 'eye.js', 'dom.js', 'fonts/shoulders.woff2', 'fonts/martian.woff2', 'fonts/archivo.woff2']);
 await mkdir(DATA, { recursive: true });
 /** The owner's code is made once and kept in a file only this machine's user can read. */
 let CODE = process.env.OWNER_CODE || (await readFile(`${DATA}/owner-code`, 'utf8').then((s) => s.trim(), async () => { const c = randomBytes(12).toString('hex'); await writeFile(`${DATA}/owner-code`, c, { mode: 0o600 }); return c; }));
@@ -79,7 +81,7 @@ function live(req, res, owner, head) {
 const seen = new Map(), tests = { day: '', n: 0, waiting: 0 };
 async function tryRule(given, tries) {
   let rule; try { rule = readRule(given); } catch (e) { throw bad(e.message); } const mine = Number.isInteger(tries) && tries > 0 ? Math.min(tries, 500) : null, key = JSON.stringify([rule, market_as_of(), mine]); if (seen.has(key)) return seen.get(key);
-  if (tests.day !== today()) Object.assign(tests, { day: today(), n: 0 }); if (tests.n >= 200) throw bad('Today’s 200 tests are used up. Come back tomorrow', 429); if (tests.waiting >= 4) throw bad('Several tests are running. Try again in a minute', 503); tests.n++; tests.waiting++;
+  if (tests.day !== today()) Object.assign(tests, { day: today(), n: 0 }); if (tests.n >= 500) throw bad('Today’s 500 tests are used up. Come back tomorrow', 429); if (tests.waiting >= 4) throw bad('Several tests are running. Try again in a minute', 503); tests.n++; tests.waiting++;
   try { const r = await market.call('test', { rule, tries: mine ?? desk.book.tries + 1 }, 90_000); if (seen.size > 300) seen.delete(seen.keys().next().value); seen.set(key, r); return r; } finally { tests.waiting--; }
 }
 /** The graveyard: past trades that looked like the one given, or every past trade under one of the desk's rules. Prices only, no AI. */
@@ -124,13 +126,37 @@ const asked = new Set(), SALT = createHmac('sha256', PASS).update('visitors').di
 /** The address the network saw, which a visitor can't make up. Homes with IPv6 share the first half of it. */
 const from = (req) => { const ip = String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress).trim(); return ip.includes(':') && !ip.startsWith('::ffff:') ? ip.split(':').slice(0, 4).join(':') : ip; };
 const charts = new Map();
+const visitors = new Visitors(DATA), chats = new Map(), talks = { on: 0, news: 0 }, word = (r) => (!r.listed || r.verdict === 'buried' ? 'no' : r.why.split || r.verdict === 'breathing' ? 'maybe' : 'nah'); visitors.sweep().catch(() => {});
+/** What became of the things this person asked about before. */
+async function looked(v) { const asks = v.asks.length ? await market.call('since', { asks: v.asks }, 60_000).catch(() => v.asks.map((a) => ({ ...a, days: 0 }))) : []; return { ...v, asks }; }
+/** Facts about himself, for people who ask how good he is. */
+function record() {
+  const s = desk.state, w = s.past?.value, best = kept(); return { what_i_am: 'An AI agent with a crew of AI specialists. I propose crypto trades to my owner, who decides. I never place orders and have no exchange account', answers_given_to_all_trades_brought_to_me_so_far: s.pulls, my_calls: s.calls.filter((c) => c.status !== 'withdrawn').slice(-8).map((c) => ({ buy: c.name, on: c.on, status: c.status, result_pct: c.result_pct ?? null })), rules_tested: desk.book.tries, rules_kept: best.map((t) => ({ rule: t.idea.split(':')[0], average_since_2025_pct: t.trial.since?.avg_net_pct, bitcoin_pct: t.trial.since?.bitcoin_pct })), ...(w ? { method_replayed: { from: w.from, made_pct: w.desk_pct, same_money_in_bitcoin_pct: w.fair?.same_money_in_bitcoin_pct, all_in_bitcoin_pct: w.bitcoin_pct, worst_fall_pct: w.desk_worst_fall_pct } } : {}), arguments_my_agents_had: (s.hearings ?? []).slice(-6).map((h) => ({ about: h.name, on: h.on, ruling: { bury: 'no', no: 'no' }[h.ruling] ?? h.ruling })), honest_summary: 'No proven edge over Bitcoin. What I do well is refusing bad trades and showing why', memory: 'I remember visitors only on their own device key. They can see and erase it' };
+}
 const OPEN = {
+  /** Anything a visitor says, understood and looked up by Mortimer himself, out of the visitors' money. Without that money the page falls back on plain reading by code. */
+  async talk({ text, chat, on }, owner, who, me, emit) {
+    const t = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 600); if (!t) throw bad('Say something first'); await mind(); const d = desk.state.door?.day === today() ? desk.state.door : (desk.state.door = { day: today(), by: {} }), k = `t${who}`, n = d.by[k] ?? 0;
+    if (!owner && n >= 40) return { plain: true, why: 'limit' }; if (talks.on >= 4) return { plain: true, why: 'busy' }; d.by[k] = n + 1; talks.on++;
+    const key = me.key(); let paid = false; const mine = pocket(desk.purse, TALK_MOST);
+    try {
+      if (!(paid = await desk.purse.reserve(TALK, { door: desk.st.visitor_budget, day: desk.st.day_budget }))) return { plain: true, why: 'money' };
+      for (const [q, c] of chats) if (Date.now() - c.at > 1_800_000) chats.delete(q); let c = chats.get(chat); if (!c || c.key !== key || c.n >= 8) { c = { key, n: 0, messages: [], seen: [] }; chat = randomBytes(9).toString('hex'); if (chats.size >= 200) chats.delete(chats.keys().next().value); chats.set(chat, c); } c.at = Date.now(); if (c.on) throw bad('One question at a time'); c.on = true;
+      const v = c.n ? null : await looked(await visitors.read(key)), ask = on?.coin ? { coin: String(on.coin), hold: +on.hold, stop: +on.stop } : null, shown = ask && graves.get(graveKey({ coin: ask.coin.toUpperCase(), stop: ask.stop, hold: ask.hold })), names = Object.fromEntries(desk.state.coins ?? []);
+      const note = [c.n ? '' : `Today is ${today()}. Prices are daily closes up to ${market_as_of()}. The coins you follow: ${Object.entries(names).map(([s, x]) => `${s} ${x}`).join(', ')}. Older or smaller coins can be looked up too, but you won't touch them.`, v && (v.holds.length || v.style.length || v.asks.length) ? `This person has been here before. They hold: ${JSON.stringify(v.holds)}. Style: ${JSON.stringify(v.style)}. Asked before, with what happened since: ${JSON.stringify(v.asks.slice(-6).map((a) => ({ coin: a.name, asked_on: a.at ?? a.on, you_said: a.said, days_since: a.days, result_since_pct: a.result_pct, bitcoin_pct: a.bitcoin_pct, exit_hit: a.exit_hit })))}. Bring it up only if it matters to what they ask now.` : '', shown && !shown.error ? `On the screen in front of them now: you said ${word(shown)} to ${shown.name}, ${shown.hold} days, exit ${shown.stop}% lower. ${100 - shown.won_pct} of 100 such trades lost, ${shown.average_pct}% on average, Bitcoin ${shown.bitcoin_same_days_pct}%.` : ''].filter(Boolean).join('\n');
+      const use = { past: (a) => OPEN.dig(a), test: (r) => tryRule(r), market: (op, a) => market.call(op, a, 60_000), record, remember: async (a) => { await visitors.note(key, a); return { noted: true }; }, ...(desk.web && talks.news < 25 ? { news: async ({ query, since }) => { talks.news++; const r = await desk.web.search(query, since); return { found: r.found.slice(0, 6) }; } } : {}) }, [model, effort] = desk.talkModel(), before = c.messages.length;
+      try { const { found, spent, ...r } = await answer({ client: desk.client, purse: mine, perDay: desk.st.day_budget, model, effort, use, messages: c.messages, seen: c.seen, text: t, note, emit }); c.n++; const p = found.findLast((f) => f.tool === 'past_trades')?.data.coins.find((x) => !x.error); if (p && r.do === 'say') await visitors.asked(key, { coin: p.coin, name: p.name, hold: p.hold, stop: p.stop, price: p.price, on: market_as_of(), said: r.word.toLowerCase() }); return { ...r, trade: r.do === 'pull' ? r.trade : undefined, rule: r.do === 'rule' ? r.rule : undefined, chat, usd: owner ? spent.usd : undefined }; } catch (e) { c.messages.length = before; console.error('Talk:', e.code ? `${e.code} ${e.message}` : e.stack); return { plain: true, why: 'broke' }; } finally { c.on = false; }
+    } finally { talks.on--; if (paid) await desk.purse.settle(mine.spent - TALK); await desk.keep(); }
+  },
+  /** Everything he remembers about whoever is asking, and nobody else. */
+  me: async (a, _, who, me) => (me.known ? looked(await visitors.read(me.key())) : null),
+  forgetme: async (a, _, who, me) => { if (me.known) { const k = me.key(); await visitors.erase(k); for (const [q, c] of chats) if (c.key === k) chats.delete(q); me.drop(); } return { gone: true }; },
   view: (_, owner) => { digAhead(); walkAhead(); betAhead(); return view(owner); },
   test: ({ rule, tries }) => tryRule(rule, tries),
   // Whoever tests one trade usually tries another, so the prices are loaded behind the first answer. Someone who only watches doesn't cost that memory.
-  async pull(a, owner, who) {
+  async pull(a, owner, who, me) {
     const r = await OPEN.dig({ coin: a.coin, stop: a.stop, hold: a.hold }); if (pulled.day !== today()) Object.assign(pulled, { day: today(), by: new Map() }); const n = (pulled.by.get(who) ?? 0) + 1; pulled.by.set(who, n);
-    if (n <= 40) { const p = (desk.state.pulls ??= { no: 0, nah: 0, maybe: 0 }); p[!r.listed || r.verdict === 'buried' ? 'no' : r.why.split || r.verdict === 'breathing' ? 'maybe' : 'nah']++; clearTimeout(pulled.t); pulled.t = setTimeout(() => desk.keep().catch(() => {}), 4000); } return { ...r, paths: undefined, pulls: desk.state.pulls };
+    if (n <= 40) { const p = (desk.state.pulls ??= { no: 0, nah: 0, maybe: 0 }); p[word(r)]++; clearTimeout(pulled.t); pulled.t = setTimeout(() => desk.keep().catch(() => {}), 4000); } if (me && !a.link) { visitors.asked(me.key(), { coin: r.coin, name: r.name, hold: r.hold, stop: r.stop, price: r.price, on: r.as_of, said: word(r) }).catch((e) => console.error('Memory:', e.message)); } return { ...r, paths: undefined, pulls: desk.state.pulls };
   },
   /** Every version of the same trade, worked out once a day for a coin. */
   async versions({ coin }) {
@@ -193,7 +219,10 @@ createServer(async (req, res) => {
       if (name === 'enter') { if (!enter(b.code)) return send(401, { error: 'That is not the code' }); return send(200, { ok: true }, { 'set-cookie': `desk=${PASS}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000${req.headers['x-forwarded-proto'] === 'https' || process.env.SECURE ? '; Secure' : ''}` }); }
       if (name === 'leave') return send(200, {}, { 'set-cookie': 'desk=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0' });
       const mine = Object.hasOwn(OWNER, name); if (!mine && !Object.hasOwn(OPEN, name)) return send(404, { error: 'Not found' }); const owner = isOwner(req); if (mine && !owner) return send(401, { error: 'Only the owner can do that' });
-      try { return send(200, await (mine ? OWNER : OPEN)[name](b, owner, createHmac('sha256', SALT).update(from(req)).digest('hex').slice(0, 16))); } catch (e) { if (e instanceof TypeError || e instanceof RangeError) throw e; return send(e.http ?? 400, { error: e.message }); }
+      const own = /(?:^|;\s*)me=([0-9a-f]{32})/.exec(req.headers.cookie ?? '')?.[1], more = {}, crumb = (v, age) => { more['set-cookie'] = `me=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${req.headers['x-forwarded-proto'] === 'https' || process.env.SECURE ? '; Secure' : ''}`; }, me = { known: !!own, key: () => (me.now ??= own ?? Visitors.key(), crumb(me.now, 5_184_000), me.now), drop: () => crumb('', 0) }, who = createHmac('sha256', SALT).update(from(req)).digest('hex').slice(0, 16);
+      // An answer that takes a few seconds is sent in lines, so the page can show what he is looking up.
+      if (name === 'talk') { me.key(); res.writeHead(200, { ...head, ...more, 'content-type': 'application/x-ndjson', 'x-accel-buffering': 'no' }); const line = (x) => res.write(`${JSON.stringify(x)}\n`); try { line({ done: await OPEN.talk(b, owner, who, me, (step) => line({ step })) }); } catch (e) { if (!e.http) console.error(e); line({ error: e.http ? e.message : 'Something went wrong on the desk' }); } return res.end(); }
+      try { const r = await (mine ? OWNER : OPEN)[name](b, owner, who, me); return send(200, r, more); } catch (e) { if (e instanceof TypeError || e instanceof RangeError) throw e; return send(e.http ?? 400, { error: e.message }); }
     }
     if (p === '/robots.txt') { res.writeHead(200, { ...head, 'content-type': 'text/plain' }); return res.end('User-agent: *\nDisallow: /api/\n'); }
     const f = p === '/' ? 'index.html' : p.slice(1); if (!FILES.has(f)) return send(404, { error: 'Not found' }); const b = await readFile(new URL(`public/${f}`, import.meta.url)); res.writeHead(200, { ...head, 'content-type': TYPES[extname(f)], ...(f.startsWith('fonts/') ? { 'cache-control': 'public, max-age=31536000, immutable' } : {}) }); res.end(b);

@@ -28,3 +28,9 @@ export function read(text, coins, now) {
   }
   const said = []; if (out.hold === null) { out.hold = now.hold; said.push('how long'); } if (out.stop === null) { out.stop = now.stop; said.push('when you’d get out'); } if (said.length) out.notes.unshift(`You didn’t say ${said.join(' or ')}, so that part is assumed.`); return out;
 }
+/** Is this only a trade: a coin, a length, an exit, and nothing else to think about? */
+export function simple(text, coins, now) {
+  if (/should i (hold|keep)/i.test(text)) return false; const r = read(text, coins, now); if (r.no || !r.coin || !coins.some(([c]) => c === r.coin)) return false; const nm = coins.find(([c]) => c === r.coin)[1], nick = Object.keys(NICK).filter((k) => NICK[k] === r.coin);
+  const left = String(text).toLowerCase().replace(/[’']/g, '').replace(new RegExp(`\\b(${[nm, r.coin, ...nick].map((x) => esc(x.toLowerCase())).join('|')})\\b`, 'g'), ' ').replace(/(?:sell|out|exit|stop|get out)[^.?!]{0,30}?-?\d{1,2}\s?(?:%|percent)/g, ' ').replace(/\b(\w+)(?: (?:a|an|of))?[\s-]+(day|week|month|quarter|year)s?\b/g, ' ').replace(/[^a-z0-9$]+/g, ' ').trim();
+  return left.split(' ').filter(Boolean).every((w) => /^(should|shall|can|could|i|we|buy|buying|get|some|a|an|the|and|for|to|hold|it|now|rn|today|is|want|wanna|gonna|please|if|drops?|falls?|thinking|of|about|coin)$/.test(w));
+}

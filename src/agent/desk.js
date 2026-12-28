@@ -61,6 +61,8 @@ export class Desk {
     this.queue.push({ text: '', talk, door: true, purse: pocket(this.purse), owner, hearing: { coin, name: rate.name, hold, stop, rate: { ...rate, dead: dead.map((x) => x.name) } }, item }); this.run(); return { talk };
    } catch (e) { await back(); throw e; }
   }
+  /** Who answers visitors' questions. */
+  talkModel() { return (process.env.TALK_MODEL ?? 'claude-haiku-5-5 medium').split(' '); }
   doorModel(who) { return who === 'lead' ? ['claude-sonnet-5-6', 'low'] : (process.env.DOOR_CREW ?? 'claude-sonnet-5-6 low').split(' '); }
   jobOf(who) { return { ...CREW, ...SUPPORT }[who]?.job ?? ''; }
   /** What the owner said while this work was going on, once for each agent that is listening. */

@@ -36,7 +36,7 @@ function tell(data, names, trades, lastDay) {
 }
 
 /** The coin somebody means, by symbol or name. Any coin with prices will do, also one the desk would never buy. */
-function find(m, said) {
+export function find(m, said) {
   const x = String(said ?? '').trim(), up = x.toUpperCase(), low = x.toLowerCase(), names = Object.entries(m.names), s = m.data[up] ? up : (names.find(([, n]) => n.toLowerCase() === low) ?? names.find(([k, n]) => low.length > 3 && m.data[k] && n.toLowerCase().startsWith(low)))?.[0]; if (!s || !m.data[s]) throw new Error(`He has no prices for “${x}”. Try the symbol, like SOL or DOGE.`);
   if (m.asOf && m.data[s].at(-1).d < m.asOf) throw new Error(`${m.names[s] ?? s} stopped trading in ${new Date(`${m.data[s].at(-1).d}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}. There is nothing left to buy.`); return s;
 }

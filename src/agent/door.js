@@ -24,8 +24,8 @@ export const SHARE = 0.12, MOST = 0.25;
 export const left = (money, st) => Math.max(0, Math.floor((Math.min(st.visitor_budget - (money.door ?? 0), st.day_budget - money.day, money.total - money.usd)) / SHARE + 1e-9));
 
 /** A purse for one visitor's fight: the real money is counted as always, and the fight stops when it costs too much. */
-export function pocket(purse) {
-  const p = { spent: 0, async check(perDay) { if (p.spent >= MOST) throw Object.assign(new Error('This fight has cost enough.'), { code: 'budget' }); await purse.check(perDay); }, add(usd) { p.spent += usd; return purse.add(usd); } }; return p;
+export function pocket(purse, most = MOST) {
+  const p = { spent: 0, async check(perDay) { if (p.spent >= most) throw Object.assign(new Error('This has cost enough.'), { code: 'budget' }); await purse.check(perDay); }, add(usd) { p.spent += usd; return purse.add(usd); } }; return p;
 }
 
 /** One of the crew does its short piece of work and files one line. */

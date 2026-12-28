@@ -38,6 +38,14 @@ After a no, ask what it would do instead (`src/offer.js`). It tries five other i
 
 Type a rule in plain words, such as "Buy any coin that falls three days in a row, sell after two weeks". It says the rule back, tests it on every coin that was ever in the top 40, costs included, and counts how many rules you have tried, because every try makes luck more likely. Then it can try to repair the rule (`src/mend.js`), one change at a time, choosing only on prices before 2025. The years after decide whether the repair was real. Most are not.
 
+## Ask it anything
+
+Type a question the way you would say it: "I bought Solana at 180 and I'm down bad. Sell or hold?", "SOL or ETH for 3 months?", "Doge fell 60%, so it has to bounce", "How do I bet on a crash without losing my shirt?" Mortimer (`src/agent/expert.js`) works out what is really being asked, looks it up with tools while you watch, and answers with the evidence and its limits. A reason you give is turned into a test on every large coin since 2017. Rent money and loans are refused before any odds are looked at. A plain trade goes straight to the machine and a rule straight to the tester, with no AI.
+
+He may only quote figures that a tool returned or that you said; code checks every sentence and drops the rest. The large figures on the page are written by code. He can look things up and nothing else: no order, no setting, no call of the desk can be reached from there. It is paid from the visitors' allowance, and when that is used up the page reads plain words by code instead.
+
+He remembers you (`src/visitors.js`): the coins you said you hold, how you like to trade, what you asked and what he said, and what the price did since. The notes open only with a random key in your own browser. There is no name, address or sign-up, he is told to leave private life out and code refuses notes that mention it, and one press erases it all. Notes nobody comes back to go after 60 days.
+
 ## Let its agents fight over your trade
 
 The owner can set aside a little AI money for visitors, off by default. A visitor's trade is then argued over live by several agents with real tools (`src/agent/door.js`), and ends in a ruling. The visitor supplies a coin and two numbers and no words. The money is set aside on disk before a fight starts, so a crowd can't go past the limit.
@@ -100,7 +108,7 @@ node scripts/build-market.mjs data     # once; downloads the market library
 node server.js                         # http://localhost:8080
 ```
 
-The owner's code is written to `data/owner-code` on the first start. Without it, a visitor can watch the shared shifts and test a rule on past prices, but can't give orders or cause any AI use. The owner can make a new code in Settings, which ends the old one and every device that used it.
+The owner's code is written to `data/owner-code` on the first start. Without it, a visitor can watch the shared shifts and test a rule on past prices, but can't give orders or cause any AI use beyond the visitors' allowance, which is off until the owner sets it. The owner can make a new code in Settings, which ends the old one and every device that used it.
 
 ```
 node scripts/ask.mjs "Are Bitcoin options too dear today?"

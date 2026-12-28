@@ -2,7 +2,8 @@
 // The reels only choose the question. Every number comes from real past prices, and his lines were written by the model earlier; the answer says so.
 import { day, esc, num, pct, post } from './dom.js';
 import { opening } from './feed.js';
-import { read } from './plain.js';
+import { read, simple } from './plain.js';
+import { forget, remembered, talk } from './talk.js';
 import { hint } from './terms.js';
 import { brawl, hear, live, mend, offer, rule } from './deeds.js';
 import { isRule, read as readRule } from './rule.js';
@@ -17,7 +18,7 @@ function tone(f, long, kind = 'square', much = 0.05, slide = 0) { if (!loud) ret
 const clunk = () => tone(140, 0.09, 'square', 0.08, 60), tick = () => tone(900, 0.02, 'square', 0.02), honk = () => { tone(155, 0.9, 'sawtooth', 0.12, 88); tone(149, 0.9, 'sawtooth', 0.12, 82); }, ding = () => [660, 880, 1320].forEach((f, i) => setTimeout(() => tone(f, 0.35, 'triangle', 0.1), i * 110));
 
 // ---- the machine ----
-const TRY = [['Bring him a trade', 'Should I buy Dogecoin for two months?'], ['Make up your own rule', 'Buy any coin that falls three days in a row, sell after two weeks'], ['Ask what he would do', '?']];
+const TRY = [['Bring him a trade', 'Should I buy Dogecoin for two months?'], ['Ask about a coin you hold', 'I bought Solana at 180 and I’m down bad. Sell or hold?'], ['Make up your own rule', 'Buy any coin that falls three days in a row, sell after two weeks'], ['Ask what he would do', '?']];
 const TEASE = ['Go on. Tempt me.', 'Pick a coin. I’ll wait.', 'Your money. My door.', 'Impress me.'], reels = {}; let st = null, ui = null, turn = 0, tease = null;
 export const joint = '<section class="joint" id="joint" data-act="idle"></section>';
 const sound = () => `<button type="button" class="plain noise" data-noise>${loud ? 'Sound is on' : 'Turn the sound on'}</button>`, tally = () => { const p = st.pulls, n = p.no + p.nah; return n + p.maybe < 5 ? 'He turns down nearly everything. That is the job.' : `So far he has turned down ${num(n, 0)} of ${num(n + p.maybe, 0)} trades people brought him.`; };
@@ -27,12 +28,13 @@ export function mount(state, u, ask) {
   <header class="sign">${bulbs(64)}<h1 aria-label="Mortimer">${tubes('Mortimer')}</h1><p>The slot machine that talks you out of it</p></header>
   <div class="screen" id="screen" aria-live="polite"><div class="now idle"><p class="huge">${esc(TEASE[0])}</p></div></div>
   <form class="machine" id="machine">${bulbs(72)}<div class="reels">${reel('coin', 'Buy')}${reel('hold', 'Hold it')}${reel('stop', 'Sell if it falls')}</div><button type="button" class="pull" data-pull><b>Pull</b><small>Deal me a trade</small></button>
-  <div class="askhim"><input name="words" maxlength="160" autocomplete="off" placeholder="${innerWidth < 760 ? 'A trade, or your own rule' : 'Or say it: a trade, or a rule you made up'}" aria-label="Your trade or your rule, in your own words"><button class="yes">Ask him</button></div><p class="notes" id="notes" role="alert" hidden></p></form>
+  <div class="askhim"><input name="words" maxlength="400" autocomplete="off" placeholder="${innerWidth < 760 ? 'Ask me anything' : 'Or ask me anything about crypto, in your own words'}" aria-label="Your question, your trade or your rule, in your own words"><button class="yes">Ask him</button></div><p class="notes" id="notes" role="alert" hidden></p></form>
   <p class="tries">${TRY.map(([t, say]) => `<button type="button" data-type="${esc(say)}">${esc(t)}</button>`).join('')}</p>
-  <p class="tally"><span id="tally">${esc(tally())}</span> ${sound()}</p>
+  <section class="memory" id="memory" hidden></section>
+  <p class="tally"><span id="tally">${esc(tally())}</span> ${sound()} <span class="notice">He remembers what you bring him, on this browser only, with no sign-up.</span></p>
   ${shows.length ? `<section class="backroom"><h2>Behind the door</h2><p>Eight AI agents dig, then fight over every trade he can’t laugh off. Watch a real fight.</p><div class="bills">${shows.slice(0, 3).map(poster).join('')}</div></section>` : ''}`;
-  lists(); for (const k of ['coin', 'hold', 'stop']) place(k, ui.dig[k]); let i = 0; tease = setInterval(() => { const p = $('.now.idle .huge', el); if (!p) return clearInterval(tease); if (document.hidden) return; p.textContent = TEASE[++i % TEASE.length]; p.classList.remove('lit'); void p.offsetWidth; p.classList.add('lit'); }, 4200);
-  if (ask) judge({ ...ui.dig });
+  remembered(); lists(); for (const k of ['coin', 'hold', 'stop']) place(k, ui.dig[k]); let i = 0; tease = setInterval(() => { const p = $('.now.idle .huge', el); if (!p) return clearInterval(tease); if (document.hidden) return; p.textContent = TEASE[++i % TEASE.length]; p.classList.remove('lit'); void p.offsetWidth; p.classList.add('lit'); }, 4200);
+  if (ask) judge({ ...ui.dig, link: true });
 }
 const reel = (k, t) => `<div class="reel" data-reel="${k}"><span>${t}</span><div class="glass"><ul></ul></div><select data-pick="${k}" aria-label="${t}"></select></div>`;
 function lists() { reels.coin = [...st.coins].sort((a, b) => a[1].localeCompare(b[1])); reels.hold = HOLDS; reels.stop = STOPS; }
@@ -74,7 +76,7 @@ async function verdict(r, mine) {
   const k = kind(r); if (!(await slam(mine, WORD[k], k))) return;
   const mark = st.lines?.by?.[r.coin] ? hint(`Mortimer’s own words, written by the AI on ${day(st.lines.on)} after looking at every coin on his desk. The numbers around them are worked out now, without AI.`) : '';
   const el = act(`answer v-${k}`, `<div class="ruling"><strong>${WORD[k]}</strong><blockquote>${esc(quip(r))} ${mark}</blockquote></div><ul class="signs">${r.why.signs.map((x) => `<li class="${x.good ? 'good' : ''}"><b>${esc(x.big)}</b><span>${esc(x.text)}</span></li>`).join('')}</ul><div class="next"><button type="button" class="yes" data-better>So what would you do?</button><button type="button" class="no" data-beg>Talk him into it</button>${st.door !== null && st.coins.some(([c]) => c === r.coin) ? '<button type="button" class="no" data-brawl>Make his agents fight over it</button>' : ''}<button type="button" class="plain" data-pull>Deal another</button><button type="button" class="plain" data-every>See all ${num(r.past, 0)} past trades</button>${r.why.change?.length && k !== 'maybe' ? `<p>He’d look again if ${esc((r.why.change.find((c) => !c.includes(', and ')) ?? r.why.change[0]).replace(/^(.)/, (c) => c).replace(/\.$/, ''))}.</p>` : ''}</div>`); if (!el) return;
-  el.r = r; $('#machine').classList.remove('busy'); $('#tally').textContent = tally();
+  el.r = r; ui.judged = true; remembered(); $('#machine').classList.remove('busy'); $('#tally').textContent = tally();
 }
 /** Every length and every exit of the same trade, 48 in all. */
 async function beg() {
@@ -121,14 +123,20 @@ function speak() {
 export function touch(b, go) {
   const d = b.dataset; if (d.noise !== undefined) { loud = !loud; b.textContent = loud ? 'Sound is on' : 'Turn the sound on'; if (loud) ding(); return true; }
   if (d.pull !== undefined) { const c = st.coins.filter(([x]) => x !== ui.dig.coin); ui.notes = []; $('#machine input').value = ''; ui.dig = { coin: any(c)[0], hold: any(HOLDS)[0], stop: any(STOPS.slice(1, 7))[0] }; judge({ ...ui.dig }, true); document.getElementById('scroll').scrollTo({ top: 0, behavior: 'smooth' }); return true; }
-  if (d.better !== undefined) { offer(); return true; } if (d.mend !== undefined) { mend(); return true; } if (d.brawl !== undefined) { brawl(go); return true; }
+  if (d.forget !== undefined) { forget(); return true; } if (d.better !== undefined) { offer(); return true; } if (d.mend !== undefined) { mend(); return true; } if (d.brawl !== undefined) { brawl(go); return true; }
   if (d.type) { if (d.type === '?') { offer(); return true; } $('#machine input').value = d.type; said(d.type); return true; } if (d.idea !== undefined) { const i = $('#machine input'); i.value = ''; i.focus(); i.scrollIntoView({ block: 'center', behavior: 'smooth' }); return true; }
   if (d.beg !== undefined) { beg(); return true; } if (d.try) { const [hold, stop] = d.try.split('-').map(Number); if (!b.className || b.className === 'try') return true; ui.notes = []; ui.dig = { ...ui.dig, hold, stop }; judge({ ...ui.dig }); return true; }
   if (d.fight) { ui.watch = d.fight; document.getElementById('page').html = ''; go('watch', true); return true; } if (d.beat !== undefined) { bout.i = +d.beat; bout.on = false; speak(); return true; } if (d.hold !== undefined) { if (bout.i >= bout.beats.length) { bout.i = 0; bout.on = true; } else { bout.on = !bout.on; if (bout.on) bout.i++; } speak(); return true; } return false;
 }
 export function choose(k, v) { ui.notes = []; $('#machine input').value = ''; ui.dig = { ...ui.dig, [k]: k === 'coin' ? v : +v }; judge({ ...ui.dig }); }
 export function said(text) {
-  if (!text) return choose('coin', ui.dig.coin); if (isRule(text)) { document.activeElement.blur(); $('#notes').hidden = true; return rule(readRule(text)); } const own = readRule(text); if (own.rule && read(text, st.coins, ui.dig).no) { document.activeElement.blur(); $('#notes').hidden = true; return rule(own); }
+  if (!text) return choose('coin', ui.dig.coin); document.activeElement.blur(); $('#notes').hidden = true; ui.notes = [];
+  // A trade in plain words with nothing else in it needs no thinking about.
+  const own = isRule(text) ? readRule(text) : null; if (simple(text, st.coins, ui.dig) || (own?.rule && !own.notes.length)) return plainly(text); talk(text, { plainly, pull: (t) => { ui.dig = { coin: t.coin.toUpperCase(), hold: Math.min(180, Math.max(2, Math.round(t.hold))), stop: Math.min(50, Math.max(3, Math.round(t.stop))) }; judge({ ...ui.dig }); } });
+}
+/** Reads the words by code alone. */
+function plainly(text) {
+  if (isRule(text)) { document.activeElement.blur(); $('#notes').hidden = true; return rule(readRule(text)); } const own = readRule(text); if (own.rule && read(text, st.coins, ui.dig).no) { document.activeElement.blur(); $('#notes').hidden = true; return rule(own); }
   const r = read(text, st.coins, ui.dig), n = $('#notes'); if (r.no) { turn++; const try2 = /\b(rule|when|every)\b/i.test(text) && own.no; document.getElementById('scroll').scrollTo({ top: 0, behavior: 'smooth' }); $('#machine').classList.remove('busy'); act('fault', `<p class="huge">${esc(any(['Come again?', 'Wrong door.']))}</p><p class="under">${esc(try2 || r.no)}</p>`); n.hidden = true; return; } ui.notes = r.notes; ui.dig = { coin: r.coin, hold: r.hold, stop: r.stop }; document.activeElement.blur(); judge({ ...ui.dig });
 }
 /** Keeps the figures fresh without touching what is on screen. */

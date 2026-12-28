@@ -6,6 +6,7 @@ import { candle, dayOf, list as archive, numOf, pool, positioning, put, rows } f
 import { refreshChain } from './data/chain.js';
 import { refreshVol } from './data/vol.js';
 import { forge, lay } from './forge.js';
+import { howOften, position, sameDates, since } from './facts.js';
 import { better, lookalikes, ofRule, versions } from './ghosts.js';
 import { MEASURES, chart, newest, readRule, sig, testRule, together, trade } from './lab.js';
 import { mend } from './mend.js';
@@ -121,6 +122,10 @@ export class Market {
     const rows = this.structures().map((s) => { const r = this.testOptions({ spec: { structure: s.id, days: 30, near_delta: 0.4, far_delta: 0.15 } }); return { ...s, grade: r.grade, why: r.why, days: r.days_tested, from: r.from, won_pct: r.won_pct, average: r.average_result_pct_of_risk, first: r.first_half, second: r.second_half }; });
     return { as_of: v.published_on, priced_move_pct: swing(v.terms.find((t) => t.days === 30).volatility), real_move_pct: swing(v.bitcoin_really_moved.last_30_days), rows, cover: { strike: cover.legs[0].strike, cost: cover.pays, spot: cover.spot, paid_pct: paid.won_pct, days: paid.days_tested } };
   }
+  howOften(a) { return howOften(this, a); }
+  sameDates(a) { return sameDates(this, a); }
+  since(a) { return since(this, a); }
+  position(a) { return position(this, a); }
   structures() { return Object.entries(STRUCTURES).map(([id, x]) => ({ id, name: x.name, view: x.view })); }
 
   candles({ coin, days = 180 }) { const x = String(coin).toUpperCase(), b = this.data[x]; if (!b) throw new Error('unknown coin'); return { coin: x, name: this.names[x], bars: b.slice(-Math.min(730, days)).map((q) => [q.d, sig(q.o ?? q.c), sig(q.h ?? q.c), sig(q.l ?? q.c), sig(q.c), q.v]) }; }

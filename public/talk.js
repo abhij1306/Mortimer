@@ -1,0 +1,32 @@
+// Saying something to Mortimer in your own words. He works out what is meant, looks it up while you watch, and answers. Trades go to the machine, rules to the tester, everything else is answered here.
+// When the visitors' AI money for the day is gone, the page falls back on reading plain words by code.
+import { day, esc, link, num, pct, post, price } from './dom.js';
+import { rule } from './deeds.js';
+import { stage as S } from './show.js';
+import { hint } from './terms.js';
+
+const list = (a) => a.map(S.name).join(' and '), DOING = { past_trades: (a) => `Digging up every past trade like ${list(a.coins ?? [])}`, coin_facts: (a) => `Reading the ${list(a.coins ?? [])} chart`, check_belief: (a) => `Testing it on every big coin: “${a.belief}”`, how_often: (a) => `Counting how often ${S.name(a.coin)} moves that far in ${a.days} days`, same_dates: () => 'Going back through every year on record', their_position: () => 'Working out where you stand', bitcoin_options: () => 'Pricing Bitcoin options and testing them on past days', your_record: () => 'Pulling my own record', news: () => 'Reading the news', remember: () => 'Making a note of that' };
+const LOOK = { NO: 'no', SELL: 'no', 'NOT NOW': 'nah', 'SELL SOME': 'nah', MAYBE: 'maybe', HOLD: 'maybe', 'FAIR POINT': 'maybe' }; let chat = null;
+/** Sends one message and reads the reply line by line. */
+async function send(body, step) {
+  let r; try { r = await fetch('/api/talk', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); } catch { return { plain: true }; } if (!r.ok || !r.body) return { plain: true };
+  const dec = new TextDecoder(), from = r.body.getReader(); let rest = '', end = null; try { for (;;) { const { value, done } = await from.read(); rest += dec.decode(value ?? new Uint8Array(), { stream: !done }); const lines = rest.split('\n'); rest = lines.pop(); for (const l of lines.filter(Boolean)) { const x = JSON.parse(l); if (x.step) step(x.step); if (x.error) throw new Error(x.error); if (x.done) end = x.done; } if (done) break; } } catch (e) { if (e instanceof TypeError || e instanceof SyntaxError) return { plain: true }; throw e; } return end ?? { plain: true };
+}
+/** `pull` runs a trade through the machine, `plainly` reads the words by code. */
+export async function talk(text, { pull, plainly }) {
+  const m = S.take(), box = document.querySelector('#machine input'); S.busy(true); S.top(); const el = S.act('hear', `<p class="mine">${esc(text)}</p><p class="huge">Let me think.</p><ul class="doing"></ul>`), ul = el?.querySelector('.doing'); if (!el) return;
+  let r; try { r = await send({ text, chat, on: S.ui.judged ? S.ui.dig : undefined }, (s) => { if (!S.mine(m) || !ul.isConnected) return; ul.insertAdjacentHTML('beforeend', `<li>${esc((DOING[s.tool] ?? (() => 'Looking something up'))(s.args ?? {}))}</li>`); S.tick(); }); } catch (e) { if (S.mine(m)) { S.act('fault', `<p class="huge">Hold on.</p><p class="under">${esc(e.message)}</p>`); S.busy(false); } return; }
+  if (!S.mine(m)) return; if (r.plain) return plainly(text); chat = r.chat; if (box) box.value = ''; if (r.do === 'pull' && r.trade) return pull(r.trade); if (r.do === 'rule' && r.rule) return rule({ rule: { target_pct: 300, ...r.rule }, notes: [] });
+  const k = LOOK[r.word], word = `${r.word}.`; if (k && !(await S.slam(m, word, k))) return; S.ui.judged = false;
+  S.act(`answer spoke v-${k ?? 'say'}`, `<p class="mine">${esc(text)}</p><div class="ruling">${k ? `<strong>${word}</strong>` : ''}<blockquote>${esc(r.line)} ${hint(`Mortimer answered this live with AI.${r.used?.length ? ' He looked it up first. The big figures are worked out by code from past prices, and he may only quote figures he looked up.' : ''} It can still be wrong. General information, not financial advice.`)}</blockquote></div><p class="why">${esc(r.why)}</p>${r.signs?.length ? `<ul class="signs">${r.signs.map((x) => `<li class="${x.good ? 'good' : ''}"><b>${esc(x.big)}</b><span>${esc(x.text)}</span></li>`).join('')}</ul>` : ''}${r.limits ? `<p class="limits">${esc(r.limits)}</p>` : ''}${r.sources?.length ? `<p class="limits">He read: ${r.sources.map((x) => link(x.url, x.title)).join(' · ')}</p>` : ''}<div class="tries back">${(r.next ?? []).slice(0, 3).map((t) => `<button type="button" data-type="${esc(t)}">${esc(t)}</button>`).join('')}</div>`); S.busy(false); if (box) box.placeholder = 'Say something back'; remembered();
+}
+
+// ---- what he remembers ----
+const SAID = { no: 'no', nah: 'nah', maybe: 'maybe', 'not now': 'not now', 'sell some': 'sell some', hold: 'hold', sell: 'sell', answer: 'nothing either way', ask: 'nothing either way', 'fair point': 'fair point' };
+const past = (a) => { const then = `You asked about ${esc(a.name)} on ${day(a.at ?? a.on)}. He said ${SAID[a.said] ?? 'no'}.`; if (!a.days || !Number.isFinite(a.result_pct)) return `<li>${then} <em>Too early to say who was right.</em></li>`; return `<li>${then} <b class="${a.result_pct > 0 ? 'up' : ''}">${pct(a.result_pct, 1)}</b> ${a.exit_hit ? 'and out at the exit' : `after ${a.days} ${a.days === 1 ? 'day' : 'days'}`}, costs included. Bitcoin: ${pct(a.bitcoin_pct, 1)}.</li>`; };
+/** The visitor's own page of his notebook. Only this browser can open it. */
+export async function remembered() {
+  const el = document.getElementById('memory'); if (!el) return; const v = await post('me').catch(() => null); if (!el.isConnected) return; const any = v?.holds && (v.holds.length || v.style.length || v.asks.length); el.hidden = !any; if (!any) return;
+  el.innerHTML = `<h2>What he remembers about you</h2><ul>${v.holds.map((h) => `<li>You hold ${esc(S.name(h.coin))}${h.paid ? `, bought at ${price(h.paid)}` : ''}.</li>`).join('')}${v.style.map((s) => `<li>${esc(s)}</li>`).join('')}${v.asks.slice(-4).reverse().map(past).join('')}</ul>${v.asks.length > 4 ? `<p>And ${num(v.asks.length - 4, 0)} older ${v.asks.length === 5 ? 'question' : 'questions'}.</p>` : ''}<p>Only this browser can open these notes. They go after 60 days, or now. <button type="button" class="plain" data-forget>Forget me</button></p>`;
+}
+export async function forget() { const el = document.getElementById('memory'); try { await post('forgetme'); chat = null; history.replaceState(null, '', location.pathname); if (el) { el.innerHTML = '<p>Done. Never seen you before in my life.</p>'; } } catch (e) { el?.insertAdjacentHTML('beforeend', `<p role="alert">${esc(e.message)}</p>`); } }
