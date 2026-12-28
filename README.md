@@ -6,7 +6,7 @@ You tell Mortimer what you want in your own words: "Bitcoin feels weak. Find me 
 
 You can step in while they work and it changes course. You can approve a trade, reject it or argue with it; if your argument holds, it cuts or withdraws the trade, and it remembers what you told it. Anything Settings can do, you can also just ask for.
 
-Visitors meet him as a neon slot machine that talks them out of it. Pull, and it deals a random trade on a real coin. Or type one: "Should I buy Dogecoin for two months?" A hundred bulbs light up, red for every past trade in a hundred that lost, and Mortimer says NO, NAH or, now and then, MAYBE. "Talk him into it" makes him try 48 versions of the same trade. Every number is worked out by code from past prices (`public/plain.js`, `src/ghosts.js`, `src/why.js`); his jokes are written ahead by the model, and a line with a number he wasn't given is thrown away (`src/agent/mouth.js`).
+Visitors meet him as a neon slot machine that talks them out of it. His neon eyes follow you and glare when the answer is no (`public/eyes.js`). Pull, and it deals a random trade on a real coin. Or type one: "Should I buy Dogecoin for two months?" A hundred bulbs light up, red for every past trade in a hundred that lost, and Mortimer says NO, NAH or, now and then, MAYBE. "Talk him into it" makes him try 48 versions of the same trade. Every number is worked out by code from past prices (`public/plain.js`, `src/ghosts.js`, `src/why.js`); his jokes are written ahead by the model, and a line with a number he wasn't given is thrown away (`src/agent/mouth.js`).
 
 Behind the door are the fights: real runs his crew did, retold one speaker at a time, with the full record one press away.
 
@@ -56,7 +56,7 @@ When Mortimer says "82 of 100 trades like this lost money", is he any good at it
 
 The owner can then send him to study (`src/agent/student.js`). He reads where he was most wrong on trades that ended before 2023, thinks of a change to how he picks similar days, rehearses up to six ideas on those years, and sends one into an exam on 2023 and 2024. Code marks it. A change stays only if it beats his present way by more than luck explains, whole months counted as single blocks, and every exam he has ever sat raises the bar. Years since 2025 are shown afterwards and decide nothing.
 
-A change that stays is used for the next visitor's question, and the owner can undo it. The only thing he can change is which past days count as alike: not the questions, the marks, the money, a limit or a permission. Nothing visitors say feeds into it, and it never runs on a schedule. Every attempt is on the "What works" page, the failures included. His first one failed.
+A change that stays is used for the next visitor's question, and the owner can undo it. The only thing he can change is which past days count as alike: not the questions, the marks, the money, a limit or a permission. Nothing visitors say feeds into it, and it never runs on a schedule. Every attempt is on the "His track record" page, the failures included. His first one failed.
 
 ## It builds its own instruments
 

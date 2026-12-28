@@ -1,0 +1,11 @@
+// Mortimer's eyes: two neon tubes that follow you, narrow when a trade is counted, and glare when the answer is no. Drawn with lines only; the stylesheet does the acting.
+const eye = (side, id) => `<svg class="eye ${side}" viewBox="0 0 180 110" aria-hidden="true"><defs><clipPath id="${id}"><path d="M8 62 Q90 2 172 62 Q90 114 8 62Z"/></clipPath></defs><path class="white" d="M8 62 Q90 2 172 62 Q90 114 8 62Z"/><g clip-path="url(#${id})"><g class="ball"><circle class="iris" cx="90" cy="60" r="27"/><path class="coin" d="M81 46V75M81 46H91Q99 46 99 53Q99 60 91 60H81M91 60Q101 60 101 67.500Q101 75 91 75H81M86 46V41M93 46V41M86 80V75M93 80V75"/></g><g class="lid"><rect x="-60" y="-110" width="300" height="130"/><path d="M-60 20H240"/></g></g><path class="rim" d="M8 62 Q90 2 172 62 Q90 114 8 62Z"/><path class="brow" d="M18 26 Q90 -14 162 26"/></svg>`;
+let n = 0; export const eyes = (mood = '') => { n++; return `<div class="eyes" ${mood ? `data-mood="${mood}"` : ''} aria-hidden="true">${eye('l', `lid${n}l`)}${eye('r', `lid${n}r`)}</div>`; };
+const still = matchMedia('(prefers-reduced-motion: reduce)'); let last = 0, on = false;
+/** Points both eyes at a place on the screen. */
+function look(x, y) { for (const e of document.querySelectorAll('.eyes .eye')) { const r = e.getBoundingClientRect(); if (!r.width) continue; const dx = x - (r.left + r.width / 2), dy = y - (r.top + r.height / 2), far = Math.hypot(dx, dy) || 1, pull = Math.min(1, far / 260); e.style.setProperty('--x', `${((dx / far) * 34 * pull).toFixed(1)}px`); e.style.setProperty('--y', `${((dy / far) * 13 * pull).toFixed(1)}px`); } }
+/** They follow the pointer. When nothing moves for a while they look around the machine by themselves. */
+export function watch() {
+  if (on) return; on = true; const see = (e) => { last = Date.now(); look(e.clientX, e.clientY); }; addEventListener('pointermove', see, { passive: true }); addEventListener('pointerdown', see, { passive: true }); if (still.matches) return; let i = 0;
+  setInterval(() => { if (document.hidden || Date.now() - last < 3500) return; const at = document.querySelector(['.pull', '.askhim', '.reels', '.askhim'][i++ % 4])?.getBoundingClientRect(); if (at) look(at.left + at.width / 2, at.top + at.height / 2); }, 2600);
+}
