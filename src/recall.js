@@ -1,10 +1,10 @@
 // The team's long memory, in Pinecone: ideas they tested, trades they argued about, lessons they learned. Searched by meaning.
-// Words only. No prices, no account details, no holdings.
+// Words only. No prices.
 import { discover } from './connectors.js';
 const API = 'https://api.pinecone.io', VERSION = '2025-10', MODEL = 'llama-text-embed-v2', DIM = 1024;
 /** `base` is api.pinecone.io with a key, or a Sprites connector's address, where no key is needed here. */
 export class Recall {
-  constructor({ key = null, base = API, index = 'dalal-wasteland', space = 'desk', get = fetch } = {}) { Object.assign(this, { key, base: base.replace(/\/$/, ''), index, space, get, host: null }); }
+  constructor({ key = null, base = API, index = 'dalal-wasteland', space = 'crypto', get = fetch } = {}) { Object.assign(this, { key, base: base.replace(/\/$/, ''), index, space, get, host: null }); }
   async send(url, body, method = 'POST', again = false) {
     const res = await this.get(url, { method, headers: { 'content-type': 'application/json', 'x-pinecone-api-version': VERSION, ...(this.key ? { 'api-key': this.key } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20_000) });
     if (res.status === 502 && !again) { await new Promise((r) => setTimeout(r, 3000)); return this.send(url, body, method, true); }
@@ -28,7 +28,7 @@ export async function openRecall(more = {}) { const base = (await discover()).pi
 /** What a meeting leaves behind, in words. */
 export function memories(r) {
   const on = r.date, tests = r.tests.map((t) => ({ id: `${on}-${t.id}`, kind: 'idea tested', on, text: `Idea: ${t.idea} Rule: ${t.rule.conditions.map((c) => `${c.measure}(${c.n}) ${c.op} ${c.value}`).join(', ')}, stop ${t.rule.stop_pct}%, held up to ${t.rule.hold_days} days. Verdict: ${t.grade}. ${t.why}` }));
-  const plans = r.plans.map((p) => ({ id: `${on}-${p.id}`, kind: 'trade proposed', on, text: `Proposed ${p.name} (${p.sector}). Why: ${p.why} Wrong if: ${p.wrong_if} The risk manager said: ${p.objection}` })), no = r.refused.map((x, i) => ({ id: `${on}-no${i}`, kind: 'trade refused', on, text: `Refused ${x.sym}, by ${x.by}. ${x.why}` }));
-  const words = (x) => ({ ...x, text: x.text.replace(/₹\s?[\d,.]+\d/g, 'a price') });
+  const plans = r.plans.map((p) => ({ id: `${on}-${p.id}`, kind: 'trade proposed', on, text: `Proposed ${p.name} (${p.sym}). Why: ${p.why} Wrong if: ${p.wrong_if} The risk manager said: ${p.objection}` })), no = r.refused.map((x, i) => ({ id: `${on}-no${i}`, kind: 'trade refused', on, text: `Refused ${x.sym}, by ${x.by}. ${x.why}` }));
+  const words = (x) => ({ ...x, text: x.text.replace(/\$\s?[\d,.]+\d/g, 'a price') });
   return [...tests, ...plans, ...no, { id: `${on}-sum`, kind: 'meeting', on, text: r.reports.market?.report ? `Market that day: ${r.reports.market.view}. ${r.plans.length} trades proposed.` : `${r.plans.length} trades proposed.` }].map(words);
 }

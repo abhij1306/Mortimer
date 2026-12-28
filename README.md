@@ -1,58 +1,56 @@
 # Dalal Wasteland
 
-A trading team for Indian shares, run by AI agents and answerable to you.
+Sarpanch Zero is an AI agent that runs a trading team after the end of the world. Every day the team studies real cryptocurrency prices and real news, argues about them, and puts forward at most three coins to buy, or none. A human owner approves, rejects or guides. The team then follows every call on real closing prices and learns from how it went.
 
-Before NSE opens, the specialists study real data and report to a lead trader. The lead trader questions them, asks for more, and puts forward at most three trades. A risk manager argues against each one. You approve, reject or guide, and place any order yourself. The team learns from your real results and your words.
+**This is not financial advice.** Nothing here can place an order, and it has no exchange account.
 
-| Agent | Job | Data |
-| --- | --- | --- |
-| Sarpanch Zero | Lead trader. Decides what to ask, what to propose and what to drop | Everyone's reports |
-| Radiation Rani | Market and sectors | NSE end-of-day data |
-| Dr. Fallout | Research. Invents ideas, then tries to disprove them on past prices | Up to 5 years of NSE daily prices, 50 large companies |
-| Radio Static | News, with a link for every item | Web search |
-| Bunker Aunty | Argues against each trade. Can shrink or refuse it, never enlarge it | The plan, the test, the news, what you hold |
-| Munim-9000 | Writes lessons, each tied to the trade or guidance it came from | Your real trades and your guidance |
-
-An options agent and an intraday agent are planned. They don't report until they have real data.
+| Agent | Job |
+| --- | --- |
+| Sarpanch Zero | Leads. Decides what to ask, what to propose and what to drop |
+| Radiation Rani | The whole market |
+| Dr. Fallout | Invents rules, then tries to disprove them on past prices |
+| Radio Static | News, with a link for every item |
+| Bunker Aunty | Argues against each plan. Can shrink or refuse it, never enlarge it |
+| Munim-9000 | Writes lessons, each tied to the result or guidance it came from |
 
 ## What the agents decide, and what they can't
 
 An AI model chooses every question, test and proposal. If it can't be reached, there is no meeting and nothing is filled in for it.
 
-Code does the rest: prices, tests, position size, worst loss, reward to risk, and the limits. No trade without a test. No news without a link the search returned. No lesson without its source.
+Code does the rest: prices, tests, size, worst loss, reward to risk, and the limits in `src/plan.js`. No plan without a test. No news without a link the search returned. No odds far above what the rule achieved. No lesson without its source.
 
-A test buys at the next open, leaves at the stop, target or time limit, pays Indian delivery charges and slippage, and always takes the harsher reading. It compares each trade with buying any of the same shares in the same month, checks both halves of the period, and raises the bar with every extra test that day.
+## How a rule is tested
 
-Known weakness: the 50 companies are today's large ones, so past results look somewhat better than they were.
+- Daily closing prices since 2017, on each day's 40 most traded coins as they were on that day, so coins that later collapsed are included.
+- Stablecoins, wrapped coins and copies of other coins are left out.
+- A trade ends at the first close past its stop or target, however far past, or at its time limit. Both sides pay a 0.4% fee and 0.1% slippage.
+- The result is compared with buying any of the same coins on the same day. Both halves of the period have to hold up, and every extra test that day raises the bar.
+
+Known weakness: stops are checked once a day, so a real order could have ended a trade earlier or at a different price.
+
+## Prices
+
+[Coin Metrics](https://coinmetrics.io) community data, used under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): shown with credit, for non-commercial use. Averages, tests and plans are worked out here from those prices. The data is downloaded when the desk runs and is not part of this repository or its MIT licence.
 
 ## Run it
 
-Needs Node 20 and a signed-in Claude Code.
+Needs Node 20.
 
 ```
+npm ci
 npm test
-npm run meeting   # real prices, real news, real model
-npm run page      # builds the page where you decide
+npm run meeting   # real prices, news and model, through a signed-in Claude Code
+npm start         # the page, on port 8080
 ```
 
-Nothing here can place an order. NSE offers its free data for information and learning, so this desk keeps no pretend account, and prices are never committed. Trading can lose you real money.
+Anyone who can open the page can read the meeting, the results and the lessons, and test a rule of their own. That uses no AI and is limited per day. Only the owner can answer a plan, give guidance or start a meeting, using the code in `data/owner-code` (or `OWNER_CODE`). The owner's guidance, and lessons drawn from it, are never sent to visitors.
 
-## Long memory
+## On a Fly.io Sprite
 
-On a Sprite with the Pinecone connector (or elsewhere with `PINECONE_API_KEY`), the team keeps what it tested, proposed, refused and learned in a Pinecone index and searches it by meaning before testing an idea again. Only words go there: no prices and nothing about the owner's account. `node scripts/check-memory.js` checks it for real. If the memory can't be reached, the meeting says so.
+These Sprites connectors are used, so no key is ever on the Sprite:
 
-## A longer price history
+- **Gemini**, or **Anthropic**, is the agents' mind. Calls per meeting are capped, and priced calls stop at `DAY_LIMIT_USD` a day.
+- **Tavily** or **Exa** is the news search. Without it the news report says it can't search, and no coin can be proposed.
+- **Pinecone** is the long memory: what the team tested, proposed, refused and learned, searched by meaning before an idea is tested again. Only words go there. `node scripts/check-memory.js` checks it for real.
 
-Set `PRICE_LIBRARY` to a folder with your own `own.json` and `own.bin` (the layout is described in `src/library.js`) to test ideas on more shares and years. That data never belongs in this repository.
-
-## On a Sprite
-
-Run `npm ci` once, then `npm start` serves the desk on port 8080. Keep the Sprite's address private: it shows NSE prices and your trades, and Sprites signs you in before anything reaches it.
-
-It uses these Sprites connectors, so no key is ever on the Sprite:
-
-- **Claude** (linked billing) or **Anthropic** (a key) is the agents' mind (Claude Opus 5.6). Every call is priced, and the desk stops at `DAY_LIMIT_USD` (5 by default) a day and 45 calls a meeting. Without it, a **Gemini** connector can stand in.
-- **Exa** or **Tavily** is the news search. Without it the news report says it can't search, and no share can be proposed.
-- **Pinecone** is the long memory.
-
-A Sprite automation can run `node scripts/morning.js` before the market opens. It wakes the Sprite, holds the meeting and lets it sleep again.
+A Sprite automation runs `node scripts/morning.js` once a day. It wakes the Sprite, holds the meeting and lets it sleep again.
