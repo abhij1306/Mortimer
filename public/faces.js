@@ -32,8 +32,10 @@ export async function lineup() {
 }
 /** The door to all this on the front page. */
 export const teaser = (st) => (st.faces ? `<section class="proof known"><h2>He never forgets a chart</h2><p>${num(st.faces.shapes, 0)} chart shapes since 2017. Four agents, each with a memory of its own.</p><div class="next"><button type="button" class="yes" data-faces>Find my coin’s look-alikes</button><button type="button" class="no" data-lineup>Which coins look like dead ones?</button></div></section>` : '');
+/** Up to the last full sentence. */
+const whole = (t) => (/[.!?]$/.test(t) ? t : t.slice(0, t.search(/[.!?]\s[^.!?]*(?:\.\d[^.!?]*)*$/) + 1) || `${t}…`);
 /** What the crew had on the table before a fight, from earlier ones. */
-export const recalls = (notes) => (notes?.length ? `<details class="recalls"><summary>What they remembered from earlier fights</summary><ul>${notes.map((n) => `<li><b>${esc(n.who)}</b> on ${esc(S.name(n.coin))}, ${month(n.day)}: ${esc(n.said)}${n.since ? ` <em>Since then: ${pct(n.since, 1)}</em>` : ''}</li>`).join('')}</ul></details>` : '');
+export const recalls = (notes) => (notes?.length ? `<details class="recalls"><summary>What they remembered from earlier fights</summary><ul>${notes.map((n) => `<li><b>${esc(n.who)}</b> on ${esc(S.name(n.coin))}, ${month(n.day)}: ${esc(whole(n.said))}${n.since ? ` <em>Since then: ${pct(n.since, 1)}</em>` : ''}</li>`).join('')}</ul></details>` : '');
 export function press(d) {
   if (d.faces !== undefined) { faces(); return true; } if (d.lineup !== undefined) { lineup(); return true; } if (d.face) { S.ui.dig = { ...S.ui.dig, coin: d.face, hold: Math.max(7, S.ui.dig.hold) }; S.show(); faces(); return true; }
   const el = document.querySelector('.now.faces'); if (d.eyes && el) { who = d.eyes; draw(el); el.querySelector(`[data-eyes="${who}"]`)?.focus({ preventScroll: true }); S.tick(); return true; }
