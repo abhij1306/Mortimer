@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'; import { test } from 'node:test'; import { join } from 'node:path';
-import { Purse, priceOf } from '../src/agent/money.js'; import { exit } from '../src/lab.js'; import { STRUCTURES, option, price, settle } from '../src/options.js'; import { book, follow, planCoin, planOption, record } from '../src/risk.js'; import { change, check, defaults, loosens } from '../src/settings.js'; import { fromIndex } from '../src/data/vol.js'; import { SURFACE, market, temp } from './kit.js';
+import { Purse, priceOf } from '../src/agent/money.js'; import { climate, exit, testRule } from '../src/lab.js'; import { STRUCTURES, option, price, settle } from '../src/options.js'; import { book, follow, planCoin, planOption, record } from '../src/risk.js'; import { change, check, defaults, loosens } from '../src/settings.js'; import { fromIndex } from '../src/data/vol.js'; import { SURFACE, market, temp } from './kit.js';
 
 const RULE = { stop_pct: 20, target_pct: 100, hold_days: 60 }, proven = (coin, grade = 'strong') => ({ grade, matches_now: [coin], rule: RULE }), st = (x = {}) => ({ ...defaults(), ...x });
 
@@ -40,3 +40,12 @@ test('AI spending is priced from real use, kept on disk, and stopped at both lim
   const f = join(await temp(), 'purse.json'), p = new Purse(f, { total: 5 }); await Promise.all([p.add(1), p.add(1), p.add(1)]); assert.equal((await new Purse(f).read()).usd, 3); await p.check(4); await assert.rejects(p.check(3), { code: 'budget' }); await p.add(2); await assert.rejects(p.check(99), /whole AI budget/);
 });
 test('the old volatility index is brought down to what options near the price cost, once', () => { assert.deepEqual(fromIndex(50), { terms: { 30: [44, 0, 1.54] }, index: 50 }); });
+test('a call is judged by markets like today’s, not by the best grade a rule ever earned', () => {
+  const m = market(), was = { ...proven('TRX'), grade_now: 'against', now: { why: 'It lost money while Bitcoin was falling.' } }, r = planCoin({ coin: 'TRX', test: was, m, settings: st() }); assert.equal(r.ok, false); assert.match(r.why, /lost money while Bitcoin was falling/);
+  const some = planCoin({ coin: 'TRX', test: { ...was, grade_now: 'some' }, m, settings: st() }); assert.ok(some.ok, some.why); assert.equal(some.proof, 'some'); assert.ok(some.risk_pct <= 0.601);
+});
+test('evidence is split by market with nothing from the future, and is never better than the whole record', () => {
+  const m = market(), turn = 450; m.data.BTC.forEach((b, i) => { const c = i < turn ? 100 + i : 100 + turn - (i - turn) * 0.9; Object.assign(b, { o: c, c, h: c * 1.01, l: c * 0.99 }); });
+  const all = climate(m.data.BTC), cut = climate(m.data.BTC.slice(0, 600)); for (const d in cut) assert.equal(cut[d], all[d]); const today = m.data.BTC.at(-1).d; assert.equal(all[today], 'below'); assert.equal(all[m.data.BTC[400].d], 'above');
+  const RANK = { against: 0, 'too few': 0, weak: 1, some: 2, strong: 3 }; for (const [op, value] of [['>', 0], ['<', 0]]) { const r = testRule(m.data, { conditions: [{ measure: 'close_vs_avg', n: 20, op, value }], stop_pct: 10, target_pct: 20, hold_days: 10 }, 1, { all: true }); assert.ok(r.trades > 5); assert.ok(RANK[r.grade_now] <= RANK[r.grade]); if (r.now) assert.equal(r.now.trades, r.all.filter((t) => all[t.d] === 'below').length); }
+});

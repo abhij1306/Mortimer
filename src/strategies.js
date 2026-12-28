@@ -26,11 +26,11 @@ export const STARTERS = [
   ['onchain', 'Coins leaving exchanges for a month', rule([c('exchange_coins', 30, '<', -2)], 15, 60, 60)],
   ['onchain', 'Active addresses up a quarter in a month', rule([c('address_growth', 30, '>', 25)], 20, 60, 30)],
 ];
-const WINDOW = 90;
+const WINDOW = 90, METHOD = 2; // METHOD goes up when the way rules are judged changes, so every rule is judged again
 export class Strategies {
-  constructor(file, market) { Object.assign(this, { file, market, all: [], tools: [], asOf: null, n: 0 }); }
+  constructor(file, market) { Object.assign(this, { file, market, all: [], tools: [], asOf: null, n: 0, method: null }); }
   async open() { try { Object.assign(this, JSON.parse(await readFile(this.file, 'utf8'))); } catch (e) { if (e.code !== 'ENOENT') throw e; } return this; }
-  async save() { await mkdir(this.file.replace(/\/[^/]*$/, '') || '.', { recursive: true }); await writeFile(`${this.file}.new`, JSON.stringify({ n: this.n, asOf: this.asOf, all: this.all, tools: this.tools })); await rename(`${this.file}.new`, this.file); }
+  async save() { await mkdir(this.file.replace(/\/[^/]*$/, '') || '.', { recursive: true }); await writeFile(`${this.file}.new`, JSON.stringify({ n: this.n, asOf: this.asOf, method: this.method, all: this.all, tools: this.tools })); await rename(`${this.file}.new`, this.file); }
   /** Different rules tested in the last 90 days. */
   tries(today) { const from = new Date(Date.parse(today) - WINDOW * 86_400_000).toISOString().slice(0, 10); return this.all.filter((t) => t.first_tested >= from).length; }
   /** Tests a rule once. The same rule again returns what is on file instead of counting twice. */
@@ -38,7 +38,7 @@ export class Strategies {
   /** On a new day, every rule that could still matter is run again on the longer record. */
   async renew(asOf, today, emit = () => {}) {
     const had = new Set(this.all.map((t) => t.key)); for (const [by, idea, r] of STARTERS) if (!had.has(measureKey(r))) { await this.add(r, { by, idea, today }); emit(); }
-    if (this.asOf === asOf) return; for (const t of this.all) if (['strong', 'some', 'weak'].includes(t.grade) || !this.asOf) Object.assign(t, await this.market.call('test', { rule: t.rule, tries: t.tries, code: this.code(t.rule) })); else t.matches_now = []; this.asOf = asOf; await this.save();
+    const fresh = this.method !== METHOD; if (this.asOf === asOf && !fresh) return; for (const t of this.all) if (['strong', 'some', 'weak'].includes(t.grade) || fresh) Object.assign(t, await this.market.call('test', { rule: t.rule, tries: t.tries, code: this.code(t.rule) })); else t.matches_now = []; this.asOf = asOf; this.method = METHOD; await this.save();
   }
   /** The code behind any tool of the crew's own that a rule uses. */
   code(rule) { return Object.fromEntries(rule.conditions.filter((c) => /^M\d+$/.test(c.measure)).map((c) => { const t = this.tools.find((x) => x.id === c.measure); if (!t) throw new Error(`There is no tool ${c.measure}`); return [t.id, t.code]; })); }
@@ -46,4 +46,4 @@ export class Strategies {
   build({ name, what, code, by, today }) { return (this.line = (this.line ?? Promise.resolve()).catch(() => {}).then(async () => { const old = this.tools.find((t) => t.code === code), first = await this.market.call('build', { code }); if (old) return { ...old, first }; const t = { id: `M${this.tools.length + 1}`, name, what, code, by, made_on: today, first }; this.tools.push(t); await this.save(); return t; })); }
   get(id) { return this.all.find((t) => t.id === id); }
 }
-export const brief = (t) => ({ id: t.id, idea: t.idea, tested_for: t.by, grade: t.grade, why: t.why, past_trades: t.trades, average_result_pct: t.avg_net_pct, ordinary_buying_pct: t.ordinary_pct, won_pct: t.won_pct, usual_win_pct: t.usual_win_pct, usual_loss_pct: t.usual_loss_pct, worst_pct: t.worst_pct, luck_pct: t.luck_pct, better_than_ordinary_first_half_pct: t.edge_first_half, better_than_ordinary_second_half_pct: t.edge_second_half, exits: t.rule && { stop_pct: t.rule.stop_pct, target_pct: t.rule.target_pct, hold_days: t.rule.hold_days }, coins_that_meet_it_today: t.matches_now?.slice(0, 25) });
+export const brief = (t) => ({ id: t.id, idea: t.idea, tested_for: t.by, grade: t.grade, why: t.why, grade_today: t.grade_now, in_markets_like_today: t.now, past_trades: t.trades, average_result_pct: t.avg_net_pct, ordinary_buying_pct: t.ordinary_pct, won_pct: t.won_pct, usual_win_pct: t.usual_win_pct, usual_loss_pct: t.usual_loss_pct, worst_pct: t.worst_pct, luck_pct: t.luck_pct, better_than_ordinary_first_half_pct: t.edge_first_half, better_than_ordinary_second_half_pct: t.edge_second_half, exits: t.rule && { stop_pct: t.rule.stop_pct, target_pct: t.rule.target_pct, hold_days: t.rule.hold_days }, coins_that_meet_it_today: t.matches_now?.slice(0, 25) });

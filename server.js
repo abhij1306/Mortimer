@@ -1,6 +1,5 @@
 // The desk on a Sprite. The owner talks to Mortimer, watches the crew work, answers calls and changes settings.
 // Visitors can watch the shared shifts and dig up past trades and test a rule on past prices. They can never cause an AI or search request.
-import { spawn } from 'node:child_process';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -9,6 +8,7 @@ import { openClaude } from './src/agent/claude.js';
 import { CREW, ROSTER } from './src/agent/crew.js';
 import { openDesk } from './src/agent/open.js';
 import { next, setAlarm } from './src/alarm.js';
+import { Awake } from './src/awake.js';
 import { ask, docket } from './src/hearings.js';
 import { MEASURES, readRule } from './src/lab.js';
 import { fromOwner, scrubber } from './src/privacy.js';
@@ -26,9 +26,8 @@ function enter(code) { if (missDay !== today()) { misses = 0; missDay = today();
 const isOwner = (req) => { const c = /(?:^|;\s*)desk=([0-9a-f]{64})/.exec(req.headers.cookie ?? '')?.[1]; return c ? timingSafeEqual(sha(c), sha(PASS)) : req.headers['x-owner'] ? enter(req.headers['x-owner']) : false; };
 
 const { desk, feed, purse, market } = await openDesk(DATA);
-/** The Sprite sleeps when nobody is connected, so it is held awake while the crew works. */
-const awake = (on) => { if (awake.on === on) return; awake.on = on; spawn('sprite-env', on ? ['keep-awake', '--for', '45m'] : ['keep-awake', '--release'], { stdio: 'ignore' }).on('error', () => {}); };
-feed.watchers.add((m) => { if (m.status) awake(m.status.busy); });
+const awake = new Awake();
+feed.watchers.add((m) => { if (m.status) awake.set(m.status.busy); });
 /** The alarm follows the owner's settings, whoever changed them. */
 const alarm = { for: null, fault: null, line: Promise.resolve() }, SHIFT = new URL('scripts/shift.js', import.meta.url).pathname;
 function wind() { const { shift_on, shift_at } = desk.st, want = `${shift_on} ${shift_at}`; if (alarm.for === want) return; alarm.for = want; alarm.line = alarm.line.then(() => setAlarm({ shift_on, shift_at }, SHIFT)).then(() => { alarm.fault = null; }, (e) => { alarm.fault = shift_on ? e.message : null; if (shift_on) console.error('Alarm:', e.message); }).then(() => feed.tell({ refresh: true })); }

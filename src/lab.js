@@ -81,6 +81,16 @@ const tail = (t) => { const x = 1 / (1 + 0.2316419 * Math.abs(t)), p = 0.3989423
 /** Some sources publish a day or three late. For what is true today, the newest figure within that time is used; past trades never are. */
 export const LATE = 3, newest = (v, i, late = LATE) => { for (let k = i; k >= Math.max(0, i - late); k--) if (Number.isFinite(v[k])) return v[k]; return NaN; };
 
+/** Which kind of market a day belonged to, from what was known that day. */
+export const climate = (btc) => { const v = btc ? MEASURES.close_vs_avg[1] : null, of = {}; if (v) for (let i = 199; i < btc.length; i++) of[btc[i].d] = v(btc, i, 200) > 0 ? 'above' : 'below'; return of; };
+const LADDER = ['weak', 'some', 'strong'];
+/** The same rule, counting only trades that began in the kind of market we have today. Good years must not vouch for a rule in bad ones. */
+function inThisMarket(usable, blockOf, of, today, grade, tries) {
+  const side = of[today]; if (!side || !LADDER.includes(grade)) return { grade_now: grade }; const a = usable.filter((t) => of[t.d] === side), say = `Bitcoin ${side} its 200-day average`; if (!a.length) return { grade_now: 'too few', now: { market: say, trades: 0, why: 'It has never traded in a market like this one.' } };
+  const avg = mean(a.map((t) => t.net)), e = mean(a.map((t) => t.edge)), blocks = {}; for (const t of a) blocks[blockOf(t)] = (blocks[blockOf(t)] ?? 0) + t.edge; const n = Object.keys(blocks).length, months = new Set(a.map((t) => t.d.slice(0, 7))).size, z = a.reduce((x, t) => x + t.edge, 0) / Math.sqrt(Object.values(blocks).reduce((x, y) => x + y * y, 0) || 1), luck = Math.min(1, tail(z) * tries), down = LADDER[Math.max(0, LADDER.indexOf(grade) - 1)];
+  const [g, why] = avg <= 0 || e <= 0 ? ['against', avg <= 0 ? 'In a market like this one it lost money.' : 'In a market like this one it did worse than ordinary buying.'] : a.length < 30 || months < 8 ? ['weak', 'It has seldom been tried in a market like this one.'] : n >= 8 && luck < 0.2 ? [grade, 'It also held up in markets like this one.'] : [down, 'It made money in markets like this one, but luck could explain that.'];
+  return { grade_now: g, now: { market: say, trades: a.length, months, won_pct: round((a.filter((t) => t.net > 0).length / a.length) * 100, 0), avg_net_pct: round(avg), ordinary_pct: round(avg - e), luck_pct: round(luck * 100, 1), why } };
+}
 /**
  * Tests a rule on every coin given. Each trade is compared with buying any of the most traded coins on the same day with the same exits,
  * so a rising market can't pass for skill. `tries` is how many rules were tested before this one tonight; the bar rises with it.
@@ -100,9 +110,9 @@ export function testRule(data, given, tries = 1, { all = false, built = {} } = {
   // With few coins, it means the same coin bought on any day of the same year.
   const avgOf = {}, ordinary = (t) => { const d = t.d, k = few ? `${t.s}${d.slice(0, 4)}` : d; return (avgOf[k] ??= mean(few ? own[k] : base[d]?.length >= 10 ? base[d] : base[d.slice(0, 7)])); };
   const usable = trades.filter((t) => base[t.d.slice(0, 7)]), out = { rule, coins: fits.length, compared_with: few ? 'the same coins bought on any day of the same year' : 'the same coins bought on the same days', trades: usable.length, tries, matches_now: now, ...(all ? { all: usable } : {}) };
-  if (usable.length < 5) return { ...out, grade: 'too few', why: `Only ${usable.length} past trades. That proves nothing.` };
-  usable.sort((a, b) => (a.d < b.d ? -1 : 1)); const months = {}, span = Math.max(1, Math.ceil(rule.hold_days / 30)); // trades held over the same weeks count as one piece of evidence
-  for (const t of usable) { t.edge = t.net - ordinary(t); const m = Math.floor((+t.d.slice(0, 4) * 12 + +t.d.slice(5, 7) - 1) / span); months[m] = (months[m] ?? 0) + t.edge; }
+  if (usable.length < 5) return { ...out, grade: 'too few', grade_now: 'too few', why: `Only ${usable.length} past trades. That proves nothing.` };
+  usable.sort((a, b) => (a.d < b.d ? -1 : 1)); const months = {}, span = Math.max(1, Math.ceil(rule.hold_days / 30)), blockOf = (t) => Math.floor((+t.d.slice(0, 4) * 12 + +t.d.slice(5, 7) - 1) / span); // trades held over the same weeks count as one piece of evidence
+  for (const t of usable) { t.edge = t.net - ordinary(t); const m = blockOf(t); months[m] = (months[m] ?? 0) + t.edge; }
   const net = usable.map((t) => t.net), edge = usable.map((t) => t.edge), dates = Object.values(data).flatMap((b) => [b[0]?.d, b.at(-1)?.d]).filter(Boolean).sort(), mid = usable[Math.floor(usable.length / 2)].d;
   const early = edge.filter((_, i) => usable[i].d < mid), late = edge.filter((_, i) => usable[i].d >= mid), nm = new Set(usable.map((x) => x.d.slice(0, 7))).size, blocks = Object.keys(months).length, wins = net.filter((x) => x > 0), losses = net.filter((x) => x <= 0);
   const t = edge.reduce((a, b) => a + b, 0) / Math.sqrt(Object.values(months).reduce((a, x) => a + x * x, 0) || 1), chance = Math.min(1, tail(t) * tries), avg = mean(net), e = mean(edge), h1 = early.length ? mean(early) : 0, h2 = mean(late);
@@ -110,7 +120,7 @@ export function testRule(data, given, tries = 1, { all = false, built = {} } = {
     : usable.length >= 60 && nm >= 18 && blocks >= 12 && avg >= 0.8 && chance < 0.025 && h1 > 0 && h2 > 0 ? ['strong', 'It beat ordinary buying in both halves, and luck is an unlikely explanation.']
     : usable.length >= 30 && nm >= 10 && blocks >= 8 && avg >= 0.4 && chance < 0.2 && h1 > 0 && h2 > 0 ? ['some', 'It beat ordinary buying in both halves, but luck could still explain part of it.']
     : ['weak', usable.length < 30 || nm < 10 ? 'Too few trades or months to trust.' : h1 <= 0 || h2 <= 0 ? 'It only worked in one half of the period.' : avg < 0.4 ? 'It beat ordinary buying, but what is left after costs is too thin to rely on.' : 'Luck explains it well enough.'];
-  return { ...out, grade, why, from: dates[0], to: dates.at(-1), months: nm, won_pct: round((net.filter((x) => x > 0).length / net.length) * 100, 0), avg_net_pct: round(avg), ordinary_pct: round(avg - e), edge_pct: round(e), edge_first_half: round(h1), edge_second_half: round(h2), luck_pct: round(chance * 100, 1), hit_stop_pct: round((usable.filter((x) => x.how === 'stop').length / usable.length) * 100, 0), hit_target_pct: round((usable.filter((x) => x.how === 'target').length / usable.length) * 100, 0), usual_win_pct: wins.length ? round(mean(wins)) : null, usual_loss_pct: losses.length ? round(mean(losses)) : null, worst_pct: round(Math.min(...net)), typical_miss_pct: round(sd(net)) };
+  return { ...out, grade, why, ...inThisMarket(usable, blockOf, climate(data.BTC), lastDay, grade, tries), from: dates[0], to: dates.at(-1), months: nm, won_pct: round((net.filter((x) => x > 0).length / net.length) * 100, 0), avg_net_pct: round(avg), ordinary_pct: round(avg - e), edge_pct: round(e), edge_first_half: round(h1), edge_second_half: round(h2), luck_pct: round(chance * 100, 1), hit_stop_pct: round((usable.filter((x) => x.how === 'stop').length / usable.length) * 100, 0), hit_target_pct: round((usable.filter((x) => x.how === 'target').length / usable.length) * 100, 0), usual_win_pct: wins.length ? round(mean(wins)) : null, usual_loss_pct: losses.length ? round(mean(losses)) : null, worst_pct: round(Math.min(...net)), typical_miss_pct: round(sd(net)) };
 }
 
 /** Plain facts about one coin's chart. */
