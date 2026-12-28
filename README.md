@@ -51,7 +51,8 @@ Code does the rest, and no agent can talk its way past it:
 
 - Daily candles since 2017, on each day's 40 most traded coins as they were on that day, so coins that later collapsed are included. Stablecoins, wrapped coins and copies are left out.
 - Stops and targets are checked inside the day. If both were touched, the stop counts. A gap fills at the open. Each trade pays 1% in fees and slippage.
-- The result is compared with ordinary buying of the same coins, both halves of the period have to hold up, and every rule tried in the last 90 days raises the bar for the next one.
+- The result is compared with ordinary buying of the same coins, both halves of the period have to hold up, and every rule ever tried raises the bar for all of them, the first one included.
+- The desk's own code is also sent back to 2020 (`src/walk.js`): it grades the textbook rules only on trades that had ended by then, sizes them within the owner's limits and follows them day by day. The result is on the page next to simply holding Bitcoin, whichever way it falls. The AI takes no part in it, because a model already knows how those years ended.
 
 The desk starts with 20 well-known rules. Most of them fail, and the page shows that.
 

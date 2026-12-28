@@ -107,6 +107,8 @@ export class Market {
     return { published_on: d, bitcoin: Math.round(last(btc).c), terms: Object.entries(s.terms).map(([t, [a, r, b]]) => ({ days: +t, volatility: a, skew: r, wings: b })), note: 'Volatility is in points a year. Negative skew means protection against a fall costs more than a bet on a rise.', bitcoin_really_moved: { last_10_days: moved(10), last_30_days: moved(30), last_90_days: moved(90) }, implied_30_minus_real_30: round(now - moved(30), 1), implied_30_place_last_year: place(365), implied_30_place_since_2023: place(5000), a_usual_30_day_move_pct: round(now * Math.sqrt(30 / 365), 1), history: past.filter((_, i) => i % 7 === 0 || i === past.length - 1).slice(-110) };
   }
   structure(spec) { const [d, s] = this.surface(), btc = this.data.BTC, p = price(s, last(btc).c, spec); return { ...p, priced_from: d, past_odds_pct: pastOdds(btc, p) }; }
+  /** The same position on past days when options were dear, or cheap, against what Bitcoin really did, whichever is true today. */
+  optionRecord({ spec }) { const { implied_30_minus_real_30: gap } = this.volatility(), dear = gap >= 0; return { ...this.testOptions({ spec }), on_days_like_today: { days: `options ${dear ? 'dear' : 'cheap'} against Bitcoin’s real moves`, ...this.testOptions({ spec, when: dear ? { min_premium: 0 } : { max_premium: 0 } }) } }; }
   testOptions({ spec, when }) { return testStructure(this.vol, this.data.BTC, spec, when ?? {}); }
   structures() { return Object.entries(STRUCTURES).map(([id, x]) => ({ id, name: x.name, view: x.view })); }
 

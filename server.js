@@ -38,7 +38,7 @@ const bare = ({ note, heard, examined, ...c }) => c;
 async function view(owner) {
   const s = desk.state, st = s.settings, last = market_as_of(), money = await purse.read();
   const crew = [...ROSTER, ...st.custom.map(({ id, name, job, does }) => ({ id, name, job, does, custom: true }))].map((c) => ({ ...c, off: st.crew_off.includes(c.id) || (c.id === 'options' && !st.options), can_switch: !!CREW[c.id] || !!c.custom }));
-  const common = { owner, next_shift: alarm.fault ? null : next(st), alarm_fault: owner ? alarm.fault : null, status: desk.status(), docket: docket(s), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tools: desk.book.tools, coins: s.coins ?? [], tries: desk.book.tries(today()), book: bookNow(), record: s.record ?? null };
+  const common = { owner, next_shift: alarm.fault ? null : next(st), alarm_fault: owner ? alarm.fault : null, status: desk.status(), docket: docket(s), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tools: desk.book.tools, coins: s.coins ?? [], tries: desk.book.tries, book: bookNow(), record: s.record ?? null, past: s.past?.value ?? null };
   if (owner) return { ...common, ready: !!desk.client, settings: st, calls: s.calls, hearings: s.hearings ?? [], guidance: s.guidance.filter((g) => !g.off), lessons: s.lessons.filter((l) => !l.off), pending: s.pending, spend: { day: money.day, all: money.usd, total: money.total }, items: feed.items };
   const clean = scrubber(s), { account, mandate, crew_orders, custom, ...limits } = st;
   return { ...common, crew: clean(crew), strategies: clean(common.strategies), tools: clean(common.tools), settings: { ...limits, crew_orders: {}, custom: [] }, calls: clean(s.calls.map(bare)), hearings: clean(s.hearings ?? []), guidance: [], lessons: clean(s.lessons.filter((l) => !l.off && !fromOwner(l, s))), pending: [], items: clean(feed.items.filter((x) => x.public)) };
@@ -67,7 +67,7 @@ const seen = new Map(), tests = { day: '', n: 0, waiting: 0 };
 async function tryRule(given) {
   let rule; try { rule = readRule(given); } catch (e) { throw bad(e.message); } const key = JSON.stringify([rule, market_as_of()]); if (seen.has(key)) return seen.get(key);
   if (tests.day !== today()) Object.assign(tests, { day: today(), n: 0 }); if (tests.n >= 200) throw bad('Today’s 200 tests are used up. Come back tomorrow', 429); if (tests.waiting >= 4) throw bad('Several tests are running. Try again in a minute', 503); tests.n++; tests.waiting++;
-  try { const r = await market.call('test', { rule, tries: desk.book.tries(today()) + 1 }, 90_000); if (seen.size > 300) seen.delete(seen.keys().next().value); seen.set(key, r); return r; } finally { tests.waiting--; }
+  try { const r = await market.call('test', { rule, tries: desk.book.tries + 1 }, 90_000); if (seen.size > 300) seen.delete(seen.keys().next().value); seen.set(key, r); return r; } finally { tests.waiting--; }
 }
 /** The graveyard: past trades that looked like the one given, or every past trade under one of the desk's rules. Prices only, no AI. */
 const graves = new Map(), digs = { day: '', n: 0, waiting: 0 };
@@ -83,10 +83,16 @@ function digAhead() {
   const missing = (desk.state.coins ?? []).map(([coin]) => ({ coin, stop: 15, hold: 30 })).filter((a) => !graves.has(JSON.stringify([a, market_as_of()]))); if (!missing.length || digging) return;
   digging = (async () => { for (const a of missing) { while (desk.busy) await new Promise((r) => setTimeout(r, 5000)); graves.set(JSON.stringify([a, market_as_of()]), await market.call('ghosts', a, 60_000).catch((e) => ({ error: e.message }))); } const fresh = [...graves].filter(([k]) => k.includes(`"${market_as_of()}"`) && k.includes('"stop":15,"hold":30')); await writeFile(`${READY}.new`, JSON.stringify(fresh)); await rename(`${READY}.new`, READY); })().catch((e) => console.error('Digging ahead:', e.message)).finally(() => { digging = null; });
 }
+/** Once for each day of prices and each set of limits, the desk's code is sent back to 2020 to see what it would have made. */
+let walking = false;
+function walkAhead() {
+  const s = desk.state, { risk_per_call, risk_total, crash_loss, per_coin, invested, open_calls, calls_per_shift, proof, hold_min, hold_max } = s.settings, limits = { risk_per_call, risk_total, crash_loss, per_coin, invested, open_calls, calls_per_shift, proof, hold_min, hold_max }, key = JSON.stringify([market_as_of(), limits]); if (walking || desk.busy || !desk.book.asOf || s.past?.key === key) return;
+  walking = true; (desk.book.stale ? desk.regrade() : Promise.resolve()).then(() => market.call('walk', { settings: s.settings })).then(async (value) => { s.past = { key, value }; await desk.keep(); feed.tell({ refresh: true }); }, (e) => console.error('Walk:', e.message)).finally(() => { walking = false; });
+}
 const asked = new Set(), SALT = randomBytes(16);
 const charts = new Map();
 const OPEN = {
-  view: (_, owner) => { if (!market.p && desk.state.coins) market.call('status', {}, 60_000).catch(() => {}); digAhead(); return view(owner); },
+  view: (_, owner) => { if (!market.p && desk.state.coins) market.call('status', {}, 60_000).catch(() => {}); digAhead(); walkAhead(); return view(owner); },
   test: ({ rule }) => tryRule(rule), dig,
   async ask(a, _, who) { let n; try { n = ask(desk.state, a, who, asked, today()); } catch (e) { throw bad(e.message); } await desk.keep(); feed.tell({ refresh: true }); return { n }; },
   async candles({ coin }) { const c = String(coin ?? '').toUpperCase(); if (!/^[A-Z0-9_.]{1,12}$/.test(c)) throw bad('Which coin?'); const key = `${c} ${market_as_of()}`; if (!charts.has(key)) { if (charts.size > 60) charts.clear(); charts.set(key, await market.call('candles', { coin: c, days: 180 }, 90_000).catch((e) => { throw bad(e.message); })); } return charts.get(key); },
