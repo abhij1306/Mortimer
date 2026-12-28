@@ -21,7 +21,7 @@ function explain(e) {
   if (/spend|billing|credit balance|usage limit/i.test(m)) return new Stopped('The Claude account has run out of credit or reached its own spending limit.', 'cap');
   if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return new Stopped('Claude refused the connection. Check the Anthropic connector on Fly.io.');
   if (e instanceof Anthropic.RateLimitError) return new Stopped('Claude is at its limit for this account right now. Try again in a few minutes.');
-  return new Stopped(`Claude could not answer: ${m.slice(0, 200)}`);
+  console.error('Claude:', m.slice(0, 500)); return new Stopped('Claude could not answer. The reason is in the log.');
 }
 
 /**

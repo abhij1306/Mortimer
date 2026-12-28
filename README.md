@@ -4,6 +4,8 @@ The humans left. The market didn't. Mortimer is the machine that kept it open: a
 
 You talk to Mortimer. It sends a crew of specialists to work, reads their reports against each other, and brings you the few trades that survive. You approve, reject, or change how the desk works.
 
+![Mortimer after a real shift: five specialists have reported and one call waits for the owner](docs/mortimer.jpg)
+
 **This is not financial advice.** Nothing here can place an order, and it has no exchange account. Every call is followed on real prices afterwards and scored, approved or not.
 
 | Agent | Job | Instruments |
