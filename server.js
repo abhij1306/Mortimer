@@ -11,12 +11,13 @@ const LINE = { thinks: (e) => e.text, tool: (e) => (e.tool === 'web search' ? `i
 
 /** Runs the meeting as its own process, so its memory is given back afterwards and the page stays quick. */
 function meet() {
-  if (live) return live; live = { stage: 'The team is sitting down', lines: [] }; problem = null; const work = `${DATA}/work.json`; spawn('sprite-env', ['keep-awake', '--for', '20m'], { stdio: 'ignore' }).on('error', () => {}); // stay up while they talk, even if the page is closed
+  if (live) return live; live = { stage: 'The team is sitting down', lines: [] }; problem = null; const work = `${DATA}/work.json`; spawn('sprite-env', ['keep-awake', '--for', '60m'], { stdio: 'ignore' }).on('error', () => {}); // stay up while they talk, even if the page is closed
   (async () => {
     const before = await load('desk.json', newState()); await put('work.json', before);
-    const p = spawn(process.execPath, ['--max-old-space-size=1400', 'scripts/meeting.js'], { env: { ...process.env, LIVE: '1', STATE: work, OUT: DATA } }); let rest = '', err = '';
+    const p = spawn(process.execPath, ['--max-old-space-size=1400', 'scripts/meeting.js'], { env: { ...process.env, LIVE: '1', STATE: work, OUT: DATA } }); const stop = setTimeout(() => { late = true; p.kill(); }, 55 * 60_000); p.on('close', () => clearTimeout(stop)); let rest = '', err = '', late = false;
     p.stdout.on('data', (d) => { const parts = (rest + d).split('\n'); rest = parts.pop(); for (const l of parts) if (l.startsWith('@@')) { const e = JSON.parse(l.slice(2)); if (e.type === 'stage') live.stage = e.text; else if (e.type === 'loading') live.stage = `Fetching the latest prices, ${e.done} of ${e.of}`; const t = LINE[e.type]?.(e); if (t) live.lines.push({ who: e.who, text: t }); } });
     p.stderr.on('data', (d) => { err = (err + d).slice(-2000); }); const code = await new Promise((ok) => { p.on('close', ok); p.on('error', () => ok(1)); });
+    if (late) throw new Error('No decision was made. The AI models were too slow, so the meeting was stopped after 55 minutes.');
     if (code !== 0) throw new Error(/No decision was made\..*/.exec(err)?.[0] ?? 'No decision was made. The meeting stopped early.');
     const after = await load('work.json'); await alone(async () => put('desk.json', mergeLearning(await load('desk.json', newState()), after)));
   })().catch((e) => { problem = e.message; console.error(e.message); }).finally(() => { live = null; spawn('sprite-env', ['keep-awake', '--release'], { stdio: 'ignore' }).on('error', () => {}); });
