@@ -11,6 +11,8 @@ import { better, lookalikes, looks, ofRule, versions } from './ghosts.js';
 import { exam, marks, mistakes, more, rehearse } from './learn.js';
 import { MEASURES, chart, newest, readRule, sig, testRule, together, trade } from './lab.js';
 import { mend } from './mend.js';
+import { LENS, lines, moments, pose, poses } from './shapes.js';
+import { leaf } from './twins.js';
 import { STRUCTURES, pastOdds, price, termAt, testStructure } from './options.js';
 
 const round = (x, n = 2) => (Number.isFinite(x) ? Math.round(x * 10 ** n) / 10 ** n : null), last = (a) => a?.at(-1);
@@ -133,6 +135,12 @@ export class Market {
   sameDates(a) { return sameDates(this, a); }
   since(a) { return since(this, a); }
   position(a) { return position(this, a); }
+  // ---- shapes of price history (see shapes.js) ----
+  pose(a) { return pose(this, a); }
+  poses() { return poses(this); }
+  lines(a) { return lines(this, a); }
+  moved({ coin, day }) { const b = this.data[coin], x = b?.find((q) => q.d === day); return x ? round((last(b).c / x.c - 1) * 100, 1) : null; }
+  newShapes({ since }) { const all = [...moments(this, { since })]; return { upto: this.asOf, docs: Object.fromEntries(Object.entries(LENS).map(([who, l]) => [l.slice, all.filter((x) => x.shapes[who]).map((x) => leaf(x, who))])) }; }
   structures() { return Object.entries(STRUCTURES).map(([id, x]) => ({ id, name: x.name, view: x.view })); }
 
   candles({ coin, days = 180 }) { const x = String(coin).toUpperCase(), b = this.data[x]; if (!b) throw new Error('unknown coin'); return { coin: x, name: this.names[x], bars: b.slice(-Math.min(730, days)).map((q) => [q.d, sig(q.o ?? q.c), sig(q.h ?? q.c), sig(q.l ?? q.c), sig(q.c), q.v]) }; }

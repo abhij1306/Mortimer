@@ -34,6 +34,33 @@ Anyone can open the page, name a coin, a holding time and a way out, and see eve
 
 After a no, ask what it would do instead (`src/offer.js`). It tries five other ideas on the same past prices: better terms, another coin, the same coin later, a Bitcoin option position with a known largest loss, and doing nothing. The ones that failed since 2025 are crossed out in front of you.
 
+## He never forgets a chart (Pinecone)
+
+Most agents keep words in a vector database. Mortimer keeps shapes. Ninety days of a coin become ninety numbers, centred and brought to length one, so the nearest vector is the past moment whose chart looked most like today's. There is no embedding model in between: the vector is the market itself.
+
+**Four agents, four memories.** The same ninety days look different to each of them, so each has a namespace of its own and searches only that one. All four searches go out at once.
+
+| Namespace | Agent | What the ninety numbers are |
+| --- | --- | --- |
+| `scar` | Technical analysis | The price |
+| `fallout` | Market regime | The race with Bitcoin |
+| `leech` | Futures positioning | How busy trading was |
+| `warden` | Risk | How wild the days were |
+| `table` | Everybody | What the crew said and ruled in earlier fights |
+
+That is 119,623 shapes from 30,125 moments since 2017, in one index, with coins that later collapsed included.
+
+- **Who does it look like?** On the page, your coin is drawn over its nine closest look-alikes, with what each did next. Usually the faces match and the endings don't.
+- **The line-up.** One search for each coin he follows, among only the moments after which a coin lost 90% within a year.
+- **While they argue.** Each agent can call `seen_before`, which searches its own slice and tells it what the others' slices say.
+- **What a fight settled.** Afterwards, every finding and the ruling are filed in the shared `table`, under the shape the chart had that day. Before the next fight Mortimer reads that table with one request that ranks by shape and by words and lets Pinecone fuse the two. So a fight over one coin can be remembered when another coin's chart starts to look like it.
+
+It uses the documents API: a dense field for the shape, a full-text field for what was said, filters that run before the ranking (nothing recent, nothing far wilder or sleepier), and reciprocal rank fusion on the server.
+
+**Does it predict anything? No.** `scripts/test-shapes.mjs` asked about 1,900 old trades from 2019 to 2022, knowing only what was known on each day. Look-alikes called up or down right 53 times in 100, and always saying no was right 56 times. The page says so next to every chart, and the agents are told the same. A twin shows what can happen, not what will. A match only counts if its ending was already over, and the result is read from the price table, never from the index.
+
+If Pinecone doesn't answer, that one screen says so and everything else works. The code is in `src/shapes.js`, `src/twins.js` and `src/faces.js`; the tests are in `test/faces.test.js`.
+
 ## Bring it your own rule
 
 Type a rule in plain words, such as "Buy any coin that falls three days in a row, sell after two weeks". It says the rule back, tests it on every coin that was ever in the top 40, costs included, and counts how many rules you have tried, because every try makes luck more likely. Then it can try to repair the rule (`src/mend.js`), one change at a time, choosing only on prices before 2025. The years after decide whether the repair was real. Most are not.
@@ -108,11 +135,12 @@ The data is downloaded when the desk runs. It is not part of this repository or 
 
 ## Run it
 
-Needs Linux with Node 24 and Claude, either through an Anthropic connector on a [Sprite](https://sprites.dev) or `ANTHROPIC_API_KEY`. On a Sprite no key is stored: the connector's gateway adds it. Two more kinds of connector are optional: Pinecone gives the desk a memory it can search by meaning, and Exa or Tavily gives Vulture its web search, counted and capped in `src/web.js`. Without a search connector it uses Claude's own.
+Needs Linux with Node 24 and Claude, either through an Anthropic connector on a [Sprite](https://sprites.dev) or `ANTHROPIC_API_KEY`. On a Sprite no key is stored: the connector's gateway adds it. Two more kinds of connector are optional: Pinecone gives the desk its memory for charts and one for old findings it can search by meaning, and Exa or Tavily gives Vulture its web search, counted and capped in `src/web.js`. Without a search connector it uses Claude's own.
 
 ```
 npm ci
 node scripts/build-market.mjs data     # once; downloads the market library
+node scripts/fill-shapes.mjs data      # once, optional; loads the chart shapes into Pinecone, fits the free plan
 node server.js                         # http://localhost:8080
 ```
 

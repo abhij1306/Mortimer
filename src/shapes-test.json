@@ -1,0 +1,25 @@
+{
+  "technical": {
+    "asked": 1876,
+    "right_pct": 50
+  },
+  "regime": {
+    "asked": 1832,
+    "right_pct": 52
+  },
+  "positioning": {
+    "asked": 1879,
+    "right_pct": 54
+  },
+  "risk": {
+    "asked": 1883,
+    "right_pct": 50
+  },
+  "together": {
+    "asked": 1881,
+    "right_pct": 53
+  },
+  "always_said_no_pct": 56,
+  "hold": 30,
+  "years": "2019 to 2022"
+}
