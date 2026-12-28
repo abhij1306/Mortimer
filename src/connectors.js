@@ -1,6 +1,6 @@
 // Finds this Sprite's connectors and calls them through the Sprites gateway.
 // No API key is ever read, stored or needed here: the gateway adds it.
-const GATEWAYS = process.env.GATEWAY_URL ? [process.env.GATEWAY_URL] : ['http://sprite.internal/v1/gateway', 'https://api.sprites.dev/v1/gateway'];
+const GATEWAYS = process.env.GATEWAY_URL ? [process.env.GATEWAY_URL] : ['http://sprite.internal/v1/gateway']; // only answers inside a Sprite
 let cache = { at: 0, map: {} };
 
 /** { provider: base address } for every connector this Sprite may use. */
@@ -12,7 +12,7 @@ export async function discover() {
       const res = await fetch(`${gateway}/list`, { signal: AbortSignal.timeout(4000) }); if (!res.ok) continue;
       for (const c of (await res.json()).connections ?? []) if (c.provider && c.gateway_base_url) map[c.provider] ??= c.gateway_base_url.replace(/\/$/, '');
       break;
-    } catch { /* not on a Sprite, or the other Sprites version */ }
+    } catch { /* not on a Sprite */ }
   }
   cache = { at: Date.now(), map }; return map;
 }
