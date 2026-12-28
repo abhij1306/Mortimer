@@ -17,6 +17,7 @@ export function gemini({ base, news = null, models = MODELS, call = post, pause 
         const r = await call(`${base}/v1beta/models/${model}:generateContent`, body, { ms: 120_000 }), c = r.candidates?.[0], text = (c?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('');
         if (!text) throw new Error(`${model} sent no answer (${c?.finishReason ?? r.promptFeedback?.blockReason ?? 'no reason given'})`); used[model] = (used[model] ?? 0) + 1; return text;
       } catch (e) {
+        used.failed = (used.failed ?? 0) + 1; // failed tries can count against the daily limit too, so a meeting reports them
         if (e.status === 429) { const l = limitOf(e.message); if (l.daily) spent.add(model); else rest[model] = Date.now() + l.ms; } else if (e.status === 404 || e.status === 403) { spent.add(model); if (spent.size === models.length) throw e; } else if (e.status >= 500 || ['TimeoutError', 'AbortError'].includes(e.name)) rest[model] = Date.now() + 30_000; else throw e; // busy models get a rest, then another try
       }
     }
