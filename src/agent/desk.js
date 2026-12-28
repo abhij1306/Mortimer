@@ -20,7 +20,7 @@ const RULE = obj({ idea: S('Why this should work, in one sentence'), conditions:
 const COINS = A(S('Coin symbol, like ETH'), 'Coins', 5);
 
 export class Desk {
-  constructor({ dir = 'data', client, purse, market, feed, recall = null }) { Object.assign(this, { dir, client, purse, market, feed, recall, queue: [], busy: null, state: fresh(), talk: { messages: [], size: 0, seen: '' }, searched: {} }); this.book = new Strategies(`${dir}/strategies.json`, market); }
+  constructor({ dir = 'data', client, purse, market, feed, recall = null, web = null }) { Object.assign(this, { dir, client, purse, market, feed, recall, web, queue: [], busy: null, state: fresh(), talk: { messages: [], size: 0, seen: '' }, searched: {} }); this.book = new Strategies(`${dir}/strategies.json`, market); }
   async open() {
     const get = (f, none) => readFile(`${this.dir}/${f}`, 'utf8').then(JSON.parse, (e) => { if (e.code === 'ENOENT') return none; throw e; });
     this.state = { ...fresh(), ...(await get('state.json', {})) }; this.state.settings = complete(this.state.settings); this.talk = await get('talk.json', this.talk); await this.book.open(); return this;
@@ -107,6 +107,8 @@ export class Desk {
     };
   }
   recallTool() { return { recall_past: { description: 'Search what this desk found, proposed, refused and learned on earlier days, by meaning.', input_schema: obj({ question: S('What to look for') }), run: async ({ question }) => { if (!this.recall) throw new Error('The long memory is not connected'); const r = await this.recall.find(cut(question, 300)); return r.length ? r : 'Nothing like that on file.'; } } }; }
+  /** Search runs through the Sprite's own search connectors where there are any, and through Claude's own search where there are none. */
+  webTool(max) { let n = 0; return { name: 'web_search', description: `Search the web. Returns up to 8 pages with address, date and what each says about your question. Ask in plain words for one thing at a time. You have ${max} searches.`, input_schema: obj({ query: S('What to find, in plain words'), since: S('Only pages published on or after this date, yyyy-mm-dd. Leave it out unless you need only recent pages') }, ['query']), run: async ({ query, since }, { sources }) => { if (++n > max) throw new Error('You have used all your searches. File what you have'); const r = await this.web.search(query, since); for (const x of r.found) sources.set(clean(x.url), x); return { by: r.by, found: r.found.map(({ title, url, date }) => ({ title, url, age: date })), for_agent: r.found }; } }; }
   search(max) { return { type: 'web_search_20260318', name: 'web_search', max_uses: max, allowed_callers: ['direct'] }; }
 
   /** Runs one agent and shows its work, step by step, in the feed. */
@@ -145,7 +147,7 @@ Lessons: ${s.lessons.filter((l) => !l.off).map((l) => `[${l.id}] ${l.text}`).joi
         const real = (a.sources ?? []).filter((s) => sources.has(clean(s.url))), dropped = (a.sources ?? []).length - real.length; if (person.search && dropped && !found.has('warned')) { found.set('warned', 1); throw new Error(`${dropped} of your sources are not pages the search returned. Use exact addresses from the results, or drop the claim`); } if (person.search) for (const c of [...coins, ...real.map((s) => s.coin)]) (this.searched[String(c).toUpperCase()] = { on: utc(), sources: real.filter((s) => s.coin === c || s.coin === 'MARKET') });
         return { ...a, sources: real, ...(dropped ? { dropped_sources: dropped } : {}) };
       } };
-    return this.work(job, who, person, `${task}${coins.length ? `\nCoins to look at: ${coins.join(', ')}` : ''}`, [...tools, report], { finish: 'file_report', server: person.search ? [this.search(5)] : [], shown: task });
+    return this.work(job, who, person, `${task}${coins.length ? `\nCoins to look at: ${coins.join(', ')}` : ''}`, [...tools, ...(person.search && this.web ? [this.webTool(6)] : []), report], { finish: 'file_report', server: person.search && !this.web ? [this.search(5)] : [], shown: task });
   }
 
   async propose(job, a) {

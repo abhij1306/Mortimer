@@ -81,3 +81,8 @@ nav em { font: 700 .7rem/1.5 Martian, monospace; background: var(--rust); color:
 .fresh .epitaph, .fresh .case { animation: rise .5s 5.5s both; } .fresh .case { animation-delay: 6s; } @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 
 .code { margin: 8px 0; padding: 12px; overflow-x: auto; max-height: 340px; font: .74rem/1.6 Martian, ui-monospace, monospace; background: rgb(0 0 0 / .35); border-left: 2px solid currentColor; white-space: pre-wrap; overflow-wrap: anywhere; }
+.words .li, .report .li { padding-left: 18px; position: relative; } .words .li::before, .report .li::before { content: ''; position: absolute; left: 2px; top: .68em; width: 7px; height: 2px; background: var(--rust); }
+.shift { margin-bottom: 30px; } .shift > p:first-of-type:not(.dim) { color: var(--bone, #ded5c5); } .shift ul { list-style: none; padding: 0; margin: 14px 0; display: grid; gap: 10px; } .shift li { font-size: .84rem; line-height: 1.45; color: var(--ash); padding-left: 12px; border-left: 2px solid #4a3b30; } .shift li b { color: #ded5c5; } .shift.live li { border-color: var(--sulphur); }
+.under { display: none; }
+@media (max-width: 1180px) { .under { display: block; margin-top: 34px; } }
+.shift h2 { font: 800 1.9rem/1 Shoulders, Impact, sans-serif; margin-bottom: 10px; }

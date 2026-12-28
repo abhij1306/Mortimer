@@ -1,5 +1,6 @@
 // The graveyard: every line is a real past trade that started out like yours, drawn day by day until it ended.
 import { day, esc, num, pct } from './dom.js';
+import { lastShift } from './views.js';
 
 const HOLDS = [[7, 'a week'], [14, 'two weeks'], [30, 'a month'], [60, 'two months'], [90, 'three months'], [180, 'half a year']], STOPS = [5, 8, 10, 15, 20, 25, 30, 40], pick = (k, v, list) => `<select data-dig="${k}" aria-label="${{ coin: 'Coin', hold: 'Hold for', stop: 'Get out if it falls' }[k]}">${list.map(([a, b]) => `<option value="${a}" ${String(a) === String(v) ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>`;
 const also = (list, v, say) => (list.some((x) => x[0] === v) ? list : [...list, [v, say(v)]].sort((a, b) => a[0] - b[0]));
@@ -15,13 +16,13 @@ const corpse = (x) => `<li><b>${esc(x.name)}</b><span>Bought ${day(x.date)}. ${x
 
 export function grave(st, ui) {
   const r = ui.dug, d = ui.dig, coins = [...st.coins].sort((a, b) => a[1].localeCompare(b[1])), call = r?.call && st.calls.find((c) => c.id === r.call);
-  return `<div class="grave"><h1>${r?.ref ? `Before ${esc(call?.name ?? 'this one')}, there were ${num(r.past, 0)}` : 'Bring me a trade'}</h1>${r?.ref ? `<p class="lead">Every past trade under the rule behind this call: “${esc(st.strategies.find((t) => t.id === r.ref)?.idea ?? '')}”. <button class="plain" data-go="talk">Back to the call</button></p>` : `<p class="lead">I am Mortimer. I outlived the people who built me, and I kept their prices. Name a trade and I will dig up everyone who made it before you.</p>
+  return `<div class="grave"><h1>${r?.ref ? `Before ${esc(call?.name ?? 'this one')}, there were ${num(r.past, 0)}` : 'Bring me a trade'}</h1>${r?.ref ? `<p class="lead">Every past trade under the rule behind this call: “${esc(st.strategies.find((t) => t.id === r.ref)?.idea ?? '')}”. <button class="plain" data-go="talk">Back to the call</button></p>` : `<p class="lead">I am Mortimer. I run a crew of AI agents that hunt for crypto trades, and I bury most of what they bring me. Name a trade of your own, and I will dig up everyone who made it before you.</p>
   <form id="dig" class="dig"><span>Buy ${pick('coin', d.coin, coins.length ? coins : [['SOL', 'Solana']])}</span><span>hold it ${pick('hold', d.hold, also(HOLDS, d.hold, (v) => `${v} days`))}</span><span>get out ${pick('stop', d.stop, also(STOPS.map((x) => [x, `${x}% lower`]), d.stop, (v) => `${v}% lower`))}</span><button class="yes" ${ui.digging ? 'disabled' : ''}>${ui.digging ? 'Digging' : 'Dig'}</button></form>`}
   <div class="pit ${ui.digging ? 'digging' : ''}"><canvas id="pit" role="img" aria-label="${r ? `${r.past} past trades, ${r.past - r.won} of them lost money` : 'Past trades'}"></canvas>${ui.hole ? `<p class="bad">${esc(ui.hole)}</p>` : ui.digging ? '<p>Opening nine years of prices</p>' : ''}</div>
   ${r ? `<section class="epitaph v-${esc(r.verdict ?? 'rule')}">${r.verdict ? `<strong>${WORD[r.verdict]}</strong>` : ''}<p>${verdict(r)}</p></section>
   <div class="case"><section class="against"><h4>The dead</h4><ul class="corpses">${r.dead.map(corpse).join('')}</ul></section><section><h4>Got out alive</h4><ul class="corpses">${r.saved.map(corpse).join('') || '<li><span>Nobody worth naming.</span></li>'}</ul></section></div>
   <p class="dim">${r.ref ? '' : `Same on day one: ${esc(r.looks_like.join(', '))}. `}Real daily prices up to ${day(r.as_of)}, ${num(r.coins, 0)} coins, 1% taken off for costs, collapsed coins included. ${num(r.past, 0)} trades fell in only ${r.months} different months, so they are less proof than they look. ${r.paths.length < r.past ? `${r.paths.length} are drawn; the counts are of all of them. ` : ''}No AI wrote this page’s numbers. Not financial advice.</p>
-  ${st.owner && !r.ref ? `<div class="answer"><button class="yes" data-crewask ${st.ready ? '' : 'disabled'}>Put the crew on it</button></div>` : !st.owner ? '<div class="answer"><button class="no" data-go="talk">Watch my crew argue over a real one</button></div>' : ''}` : ''}</div>`;
+  ${st.owner && !r.ref ? `<div class="answer"><button class="yes" data-crewask ${st.ready ? '' : 'disabled'}>Put the crew on it</button></div>` : !st.owner ? '<div class="answer"><button class="no" data-go="talk">Watch my crew argue over a real one</button></div>' : ''}` : ''}${st.owner ? '' : `<div class="under">${lastShift(st)}</div>`}</div>`;
 }
 
 let frame = 0;

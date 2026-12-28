@@ -1,16 +1,23 @@
 // The other rooms: the book, all calls, strategies, settings.
-import { callCard, grade } from './feed.js';
+import { callCard, describe, grade } from './feed.js';
 import { clock, day, esc, num, paras, pct, post, words } from './dom.js';
 
 const bar = (label, v, max, unit = '%') => { const p = Math.min(100, (100 * Math.abs(v)) / (max || 1)); return `<div class="gauge ${p > 85 ? 'hot' : ''}"><span>${label}</span><b>${num(Math.abs(v))}${unit}</b><small>of ${num(max)}${unit}</small><i><u style="width:${p}%"></u></i></div>`; };
 const row = (c) => `<button class="line" data-call="${c.id}"><b>${esc(c.kind === 'option' ? c.name : c.name)}</b><span class="mono">${c.status === 'open' ? pct(c.now_pct) : c.status === 'closed' ? pct(c.result_pct) : `${num(c.risk_pct)}% at risk`}</span></button>`;
+const FILE = /^file_/, SOON = (t) => `${new Date(t).toLocaleDateString('en-GB', { weekday: 'long' })} at ${clock(t)}, your time`;
+/** What the crew really did on its latest shared shift, so a stranger sees at once that agents work here. */
+export function lastShift(st) {
+  const s = st.items.findLast((x) => x.kind === 'shift'); if (!s) return ''; const mine = st.items.filter((x) => x.talk === s.talk), runs = mine.filter((x) => x.kind === 'run'), live = st.status.shift && mine.some((x) => x.status === 'working'), end = mine.findLast((x) => x.kind === 'lead' && x.text)?.text ?? '', n = mine.flatMap((x) => (x.steps ?? []).filter((q) => !FILE.test(q.tool))).length;
+  const verdict = end.replace(/\*\*/g, '').split(/(?<=[.!?])\s+/).slice(0, 2).join(' '); if (!runs.length && !live) return '';
+  return `<section class="shift ${live ? 'live' : ''}"><h2>${live ? '<i class="lamp"></i>On shift now' : 'The last shift'}</h2>${live ? '' : `<p>${esc(verdict)}</p>`}<ul>${runs.map((x) => { const now = x.steps?.findLast((q) => q.state === 'working'); return `<li><b>${esc(x.name)}</b> ${esc(x.status === 'working' ? (now ? describe(now, st) : 'Reading the order') : (x.report?.headline ?? x.error ?? 'Cut off'))}</li>`; }).join('')}</ul><p class="dim">${live ? 'This is happening as you read it.' : `${day(s.at)}. ${runs.length} agent${runs.length === 1 ? '' : 's'}, ${n} checks on real data.`} <button class="plain" data-go="talk">${live ? 'Watch them' : 'Read all of it'}</button></p></section>`;
+}
 export function side(st) {
   const b = st.book ?? {}, s = st.settings, due = st.calls.filter((c) => c.answer === null && c.status === 'waiting'), on = st.calls.filter((c) => c.answer === 'approved' && ['open', 'waiting'].includes(c.status));
-  return `<h2>The book</h2>${bar('At risk', b.risk_pct ?? 0, s.risk_total)}${bar('In coins', b.invested_pct ?? 0, s.invested)}${bar('At risk in options', b.options_risk_pct ?? 0, s.options_risk)}${bar('Lost if Bitcoin falls 25%', Math.min(0, b.shocks?.['-25'] ?? 0), s.crash_loss)}
+  return `${st.owner ? '' : lastShift(st)}<h2>The book</h2>${bar('At risk', b.risk_pct ?? 0, s.risk_total)}${bar('In coins', b.invested_pct ?? 0, s.invested)}${bar('At risk in options', b.options_risk_pct ?? 0, s.options_risk)}${bar('Lost if Bitcoin falls 25%', Math.min(0, b.shocks?.['-25'] ?? 0), s.crash_loss)}
   ${b.moves_together?.length ? `<p class="dim">${b.moves_together.map(([x, y, k]) => `${esc(x)} and ${esc(y)} move together (${num(k)})`).join('. ')}.</p>` : ''}
   <h2>${st.owner ? 'Waiting for you' : 'Waiting for the owner'}</h2>${due.length ? due.map(row).join('') : '<p class="dim">Nothing. It has not found a reason to bother you.</p>'}${st.pending.length ? `<p class="warn">${st.pending.length} setting change${st.pending.length > 1 ? 's' : ''} to confirm in the conversation.</p>` : ''}
   <h2>Running</h2>${on.length ? on.map(row).join('') : '<p class="dim">No open calls.</p>'}
-  <h2>Next shift</h2>${st.next_shift ? `<p>${st.status.shift ? 'On shift now.' : `Wakes itself ${new Date(st.next_shift).toLocaleDateString("en-GB", { weekday: "long" })} at ${clock(st.next_shift)}, your time.`}</p>` : `<p class="dim">${esc(st.alarm_fault ?? 'Only when the owner asks.')}</p>`}
+  <h2>Next shift</h2>${st.next_shift ? `<p>${st.status.shift ? 'On shift now.' : `This machine sleeps until ${SOON(st.next_shift)}. Then it wakes itself and works.`}</p>` : `<p class="dim">${esc(st.alarm_fault ?? 'Only when the owner asks.')}</p>`}
   <h2>Data</h2><p class="dim">Daily closes up to ${day(st.as_of) || 'the first load'}. No order is ever placed. Calls are followed on real prices and scored. Not financial advice.</p>
   <p class="dim">Prices and blockchain: <a href="https://coinmetrics.io" target="_blank" rel="noopener">Coin Metrics</a> (<a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>). Candles and futures: <a href="https://data.binance.vision" target="_blank" rel="noopener">Binance Vision</a> (<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>). Option volatility: <a href="https://derivasys.com" target="_blank" rel="noopener">Derivasys</a>.</p>`;
 }

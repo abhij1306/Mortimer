@@ -19,7 +19,7 @@ function listen() {
 }
 let soon; const later = () => { clearTimeout(soon); soon = setTimeout(() => load().catch(() => {}), 500); };
 async function load() { const next = await post('view'); st = next; render(); }
-function put(x) { const i = st.items.findIndex((q) => q.id === x.id); if (i < 0) st.items.push(x); else st.items[i] = x; draw(x); }
+function put(x) { const i = st.items.findIndex((q) => q.id === x.id); if (i < 0) st.items.push(x); else st.items[i] = x; draw(x); if (!st.owner && !seeing) { clearTimeout(put.t); put.t = setTimeout(pane, 250); } }
 
 // ---- conversation ----
 const near = () => { const s = $('scroll'); return s.scrollHeight - s.scrollTop - s.clientHeight < 140; };
