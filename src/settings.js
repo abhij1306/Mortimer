@@ -30,6 +30,7 @@ export const FIELDS = {
   shift_at: { type: 'time', label: 'At this time', about: 'India time. New daily prices arrive about 6:30 AM.', value: '07:00' },
   effort: pick('Thinking', 'Light and Normal use smaller Claude models. Deep gives Mortimer the largest one and costs about twice as much.', 'normal', { light: 'Light', normal: 'Normal', deep: 'Deep' }),
   day_budget: num('AI budget a day', 'The desk stops for the day when it is spent.', 4, 0.5, 8, 0.5, '$'),
+  visitor_budget: num('AI money for visitors, a day', 'Lets your agents argue over a visitor’s own trade, live. About $0.10 each, inside the daily AI budget. 0 switches it off.', 0, 0, 4, 0.25, '$', 'up'),
 };
 export const defaults = () => ({ ...Object.fromEntries(Object.entries(FIELDS).map(([k, f]) => [k, structuredClone(f.value)])), crew_off: [], crew_orders: {}, custom: [] });
 /** Settings as saved, with anything newer filled in. */

@@ -6,7 +6,7 @@ import { wake } from './eye.js';
 import { dead, grave } from './grave.js';
 import { callCard, describe, evidence, item } from './feed.js';
 import { jobOf, learn, watchHints } from './terms.js';
-import { choose, fight, fresh, joint, mount, ring, said, tales, touch } from './show.js';
+import { choose, fight, fresh, joint, mount, onStage, ring, said, tales, touch } from './show.js';
 import { jump, roll, show, toggle } from './stage.js';
 import { ticker, today, waiting } from './today.js';
 import { blank, calls, fine, settings, strategies } from './views.js';
@@ -25,7 +25,7 @@ function listen() {
 }
 let soon; const later = () => { clearTimeout(soon); soon = setTimeout(() => load().catch(() => {}), 500); };
 async function load() { const next = await post('view'); st = next; learn(st.strategies); render(); }
-function put(x) { const i = st.items.findIndex((q) => q.id === x.id); if (i < 0) st.items.push(x); else st.items[i] = x; draw(x); if (['watch', 'talk'].includes(view)) { clearTimeout(put.t); put.t = setTimeout(page, 250); } }
+function put(x) { const i = st.items.findIndex((q) => q.id === x.id); if (i < 0) st.items.push(x); else st.items[i] = x; draw(x); if (view === 'watch') fresh(st); if (['watch', 'talk'].includes(view)) { clearTimeout(put.t); put.t = setTimeout(page, 250); } }
 
 // ---- conversation ----
 const near = () => { const s = $('scroll'); return s.scrollHeight - s.scrollTop - s.clientHeight < 140; };
@@ -66,7 +66,7 @@ function pane() {
   if (seeing.call) { const c = st.calls.find((q) => q.id === seeing.call); if (!c) { seeing = null; return pane(); }  html = `<article class="call">${callCard(c, st, { full: true })}</article>`; } else { const x = st.items.find((q) => q.id === seeing.item), s = x?.steps?.find((q) => q.id === seeing.step); if (!s) { seeing = null; return pane(); } name = describe(s, st); if (s.data === undefined && !s.error && s.state !== 'working' && !s.asked) { s.asked = true; post('step', { item: x.id, step: s.id }).then((r) => { s.data = r.data ?? {}; }, (e) => { s.error = e.message; }).then(pane); } html = s.data === undefined && !s.error ? '<p class="think">Fetching what it saw</p>' : `<p class="mono">${esc(x.name ?? 'Mortimer')}, ${clock(x.at)}</p>${evidence(s, st)}`; }
   const full = `<button class="plain back" data-close>Close</button>${seeing.call ? '' : `<h2>${esc(name)}</h2>`}${html}`; if (el.html !== full || !el.querySelector('.back')) { el.html = full; el.innerHTML = full; plots(el); }
 }
-function page() { const f = { today: () => joint, watch: () => (tales(st).length && !st.status.busy ? ring : today(st, ui)), talk: () => (st.owner ? waiting(st) : ''), calls: () => calls(st), strategies: () => strategies(st, ui), settings: () => settings(st, ui), grave: () => grave(st, ui) }[view]; const el = $('page'); if (!f) { el.innerHTML = ''; el.html = ''; return; } const h = f(); if (el.html === h) return fresh(st); if (el.contains(document.activeElement) && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName) && !['strategies', 'grave', 'today', 'watch'].includes(view)) { el.stale = true; return; } el.html = h; el.innerHTML = h; plots(el); if (view === 'today') { mount(st, ui, ui.asking); ui.asking = false; light({}); } else if (h === ring) { fight(st, ui); light({}); } else if (view === 'watch') show(light); else light({}); if (view === 'talk' && sticky) $('scroll').scrollTop = $('scroll').scrollHeight; if (view === 'grave') { const old = ui.played === ui.dug; dead($('pit'), ui.dug, old); if (!old && ui.dug) el.firstChild.classList.add('fresh'); ui.played = ui.dug; } }
+function page() { const f = { today: () => joint, watch: () => (onStage(st, ui) || (tales(st).length && !st.status.busy) ? ring : today(st, ui)), talk: () => (st.owner ? waiting(st) : ''), calls: () => calls(st), strategies: () => strategies(st, ui), settings: () => settings(st, ui), grave: () => grave(st, ui) }[view]; const el = $('page'); if (!f) { el.innerHTML = ''; el.html = ''; return; } const h = f(); if (el.html === h) return fresh(st); if (el.contains(document.activeElement) && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName) && !['strategies', 'grave', 'today', 'watch'].includes(view)) { el.stale = true; return; } el.html = h; el.innerHTML = h; plots(el); if (view === 'today') { mount(st, ui, ui.asking); ui.asking = false; light({}); } else if (h === ring) { fight(st, ui); light({}); } else if (view === 'watch') show(light); else light({}); if (view === 'talk' && sticky) $('scroll').scrollTop = $('scroll').scrollHeight; if (view === 'grave') { const old = ui.played === ui.dug; dead($('pit'), ui.dug, old); if (!old && ui.dug) el.firstChild.classList.add('fresh'); ui.played = ui.dug; } }
 /** Digs up past trades. The address keeps the question, so a result can be passed on. */
 async function digUp(ask) {
   const mine = (ui.asked = JSON.stringify(ask)); Object.assign(ui, { digging: true, hole: null, dug: null }); if (view !== 'grave') go('grave', true); else page(); try { const r = await post('dig', ask); if (ui.asked !== mine) return; ui.dug = { ...r, ref: ask.ref ?? null, call: ask.call ?? null }; if (!ask.ref) ui.dig.coin = r.coin; if (!ask.ref) history.replaceState(null, '', `#${r.coin}-${r.hold}-${r.stop}`); } catch (x) { if (ui.asked !== mine) return; ui.hole = x.message; } ui.digging = false; page();

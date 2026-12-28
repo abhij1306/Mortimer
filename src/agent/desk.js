@@ -1,5 +1,6 @@
 // The desk: one ongoing conversation between the owner and Mortimer, who sends specialists to work and puts calls in front of the owner.
 // The same agent runs the daily shift and answers a question at midnight. Code holds the limits, the arithmetic, the settings and the record.
+import { argue, left } from './door.js';
 import { coinLines, honest, retell } from './mouth.js';
 import { scrubber } from '../privacy.js';
 import { createHash } from 'node:crypto';
@@ -49,6 +50,15 @@ export class Desk {
     const { paths, stops_by_day, dead, saved, ...rate } = await this.market.call('ghosts', { coin, hold, stop }); const talk = `X${Date.now()}`, item = this.feed.add({ kind: 'hearing', talk, public: true, coin, name: rate.name, hold, stop, text: `${rate.name}, held up to ${hold} days, out ${stop}% lower` });
     this.queue.push({ text: '', talk, hearing: { coin, name: rate.name, hold, stop, rate: { ...rate, dead: dead.map((x) => x.name) } }, item }); this.run(); return item.id;
   }
+  /** A visitor's own trade, argued over live, out of the money set aside for visitors. The same trade is not paid for twice in a day. */
+  async fight({ coin, hold, stop }, owner = false) {
+    const again = [...(this.state.hearings ?? [])].reverse().find((h) => h.coin === coin && h.hold === hold && h.stop === stop && h.on === utc() && this.state.shows?.[h.talk]); if (again) return { talk: again.talk, again: true }; const on = [this.busy, ...this.queue].find((j) => j?.door && j.hearing.coin === coin && j.hearing.hold === hold && j.hearing.stop === stop); if (on) return { talk: on.talk };
+    if (!owner && !left(await this.purse.read(), this.st)) throw new Error('His crew has argued enough for one day. Come back tomorrow, or watch an earlier fight'); if (this.queue.length >= 3) throw new Error('Three trades are already waiting. Try again in a few minutes');
+    const { paths, stops_by_day, dead, saved, needs, ...rate } = await this.market.call('ghosts', { coin, hold, stop }), talk = `X${Date.now()}`, item = this.feed.add({ kind: 'hearing', door: true, talk, public: true, coin, name: rate.name, hold, stop, text: `${rate.name}, held up to ${hold} days, out ${stop}% lower` });
+    this.queue.push({ text: '', talk, door: true, purse: { check: (d) => this.purse.check(d), add: (usd) => this.purse.add(usd, 'door') }, hearing: { coin, name: rate.name, hold, stop, rate: { ...rate, dead: dead.map((x) => x.name) } }, item }); this.run(); return { talk };
+  }
+  doorModel(who) { return who === 'lead' ? ['claude-sonnet-5-6', 'low'] : (process.env.DOOR_CREW ?? 'claude-sonnet-5-6 low').split(' '); }
+  jobOf(who) { return { ...CREW, ...SUPPORT }[who]?.job ?? ''; }
   /** What the owner said while this work was going on, once for each agent that is listening. */
   ear(job, lead = false) { let n = lead ? 0 : job.said?.length ?? 0; return () => { const fresh = (job.said ?? []).slice(n); n += fresh.length; if (lead) job.heard = n; return fresh.length ? `[OWNER, while you work] ${fresh.join('\n')}\nThis comes first. Change course if it asks for that, and drop what no longer matters.` : null; }; }
   /** True if the owner really wrote these words in this exchange. */
@@ -57,7 +67,7 @@ export class Desk {
   async run() {
     if (this.busy) return; const job = this.queue.shift(); if (!job) return; this.busy = Object.assign(job, { stop: new AbortController(), said: [], listening: !job.hearing }); this.tellStatus();
     const before = { n: this.talk.messages.length, seen: this.talk.seen };
-    try { await this.ready(job); if (job.shift) await this.review(job); await this.lead(job); if (job.shift && this.st.hearings) this.next = wanted(this.state, utc()); if (seen(job)) await this.retell(job.talk).catch((e) => console.error('Retelling:', e.message)); } catch (e) {
+    try { if (job.door) await argue(this, job); else { await this.ready(job); if (job.shift) await this.review(job); await this.lead(job); } if (job.shift && this.st.hearings) this.next = wanted(this.state, utc()); if (seen(job) && !job.door) await this.retell(job.talk).catch((e) => console.error('Retelling:', e.message)); } catch (e) {
       if (job.hearing) drop(this.state, job.hearing.coin); // a trade that can't be heard doesn't block the ones behind it
       if (job.shift) this.state.last_shift = null; // the alarm may try once more
       this.talk.messages.length = before.n; this.talk.seen = before.seen; // an unfinished exchange can't be continued, so it is taken back out of Mortimer's memory
@@ -83,7 +93,7 @@ export class Desk {
     const show = await retell({ run: scrubber(this.state)(run), names, ...this.voice() }); if (!c) show.verdict = 'NO'; this.state.shows = { ...(this.state.shows ?? {}), [talk]: { ...show, on: utc() } }; for (const k of Object.keys(this.state.shows).slice(0, -30)) delete this.state.shows[k]; await this.keep(); this.feed.tell({ refresh: true }); return show;
   }
   tellStatus() { this.feed.tell({ status: this.status() }); }
-  status() { return { busy: !!this.busy, shift: !!this.busy?.shift, hearing: this.busy?.hearing?.name ?? null, waiting: this.queue.length }; }
+  status() { return { busy: !!this.busy, shift: !!this.busy?.shift, hearing: this.busy?.hearing?.name ?? null, talk: seen(this.busy) ? this.busy.talk : null, waiting: this.queue.length }; }
   notice(job, text, tone = 'plain') { return this.feed.add({ kind: 'notice', talk: job?.talk, public: seen(job), text, tone }); }
 
   answer(id, what, note = '') {

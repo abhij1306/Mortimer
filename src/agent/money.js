@@ -14,13 +14,14 @@ const today = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0
 
 export class Purse {
   constructor(file, { total = TOTAL } = {}) { Object.assign(this, { file, total, line: Promise.resolve() }); }
-  async read() { let s; try { s = JSON.parse(await readFile(this.file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; } s ??= { usd: 0, calls: 0, days: {} }; const d = (s.days[today()] ??= { usd: 0, calls: 0 }); return { ...s, day: d.usd, day_calls: d.calls, total: this.total }; }
+  async read() { let s; try { s = JSON.parse(await readFile(this.file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; } s ??= { usd: 0, calls: 0, days: {} }; const d = (s.days[today()] ??= { usd: 0, calls: 0 }); return { ...s, day: d.usd, day_calls: d.calls, door: d.door ?? 0, total: this.total }; }
   /** Stops a request before it is made if the day's or the whole budget is gone. */
   async check(perDay) {
     const s = await this.read(); const stop = (m) => { throw Object.assign(new Error(m), { code: 'budget' }); };
     if (s.usd >= this.total) stop(`The desk has used its whole AI budget of $${this.total}.`); if (s.day >= perDay) stop(`The desk has used today's AI budget of $${perDay}. It opens again at midnight, or you can raise the daily budget in Settings.`);
   }
-  add(usd) {
-    return (this.line = this.line.catch(() => {}).then(async () => { const { day, day_calls, total, ...s } = await this.read(), d = s.days[today()]; s.usd += usd; s.calls++; d.usd += usd; d.calls++; await mkdir(dirname(this.file), { recursive: true }); await writeFile(`${this.file}.new`, JSON.stringify(s)); await rename(`${this.file}.new`, this.file); }));
+  /** `pot` marks money spent for visitors, which has its own limit inside the day's. */
+  add(usd, pot = null) {
+    return (this.line = this.line.catch(() => {}).then(async () => { const { day, day_calls, door, total, ...s } = await this.read(), d = s.days[today()]; s.usd += usd; s.calls++; d.usd += usd; d.calls++; if (pot === 'door') d.door = (d.door ?? 0) + usd; await mkdir(dirname(this.file), { recursive: true }); await writeFile(`${this.file}.new`, JSON.stringify(s)); await rename(`${this.file}.new`, this.file); }));
   }
 }

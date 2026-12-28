@@ -17,6 +17,7 @@ const width = (b, i) => { if (i < 19) return NaN; let s = 0, q = 0; for (let k =
 export const MEASURES = {
   close_vs_avg: ['close, % above its n-day average', (b, i, n) => { if (i < n - 1) return NaN; let s = 0; for (let k = i - n + 1; k <= i; k++) s += b[k].c; return (b[i].c / (s / n) - 1) * 100; }],
   return: ['% change over n days', (b, i, n) => (i < n ? NaN : (b[i].c / b[i - n].c - 1) * 100)],
+  streak: ['days in a row the close has risen (above 0) or fallen (below 0); n is ignored', (b, i) => { if (i < 1) return NaN; const up = Math.sign(b[i].c - b[i - 1].c); let k = 1; while (up && i - k > 0 && Math.sign(b[i - k].c - b[i - k - 1].c) === up) k++; return up * k; }],
   from_high: ['% below the highest close of the last n days (0 means a new high, -10 means 10% under)', (b, i, n) => { if (i < n - 1) return NaN; let m = 0; for (let k = i - n + 1; k <= i; k++) m = Math.max(m, b[k].c); return (b[i].c / m - 1) * 100; }],
   rsi: ['n-day RSI, 0 to 100', (b, i, n) => { if (i < n) return NaN; let u = 0, d = 0; for (let k = i - n + 1; k <= i; k++) { const x = b[k].c - b[k - 1].c; if (x > 0) u += x; else d -= x; } return u + d ? (100 * u) / (u + d) : 50; }],
   volume_ratio: ["the day's dollars traded divided by its average over the n days before", (b, i, n) => { if (i < n) return NaN; let s = 0; for (let k = i - n; k < i; k++) s += b[k].v; return b[i].v / (s / n); }],
@@ -116,21 +117,22 @@ function today(q, grade) {
   return { grade_now: g, now: { ...q, luck_pct: round(q.p * 100, 1), why } };
 }
 /** Every past trade a rule would have made, each next to buying ordinary coins on the same day with the same exits, so a rising market can't pass for skill. */
-export function collect(data, given, built = {}) {
-  const rule = readRule(given, true), vals = rule.conditions.map((c) => series(data, c, built)), trades = [], base = {}, now = [];
+/** `quick` leaves out the comparison with ordinary buying, which is most of the work, and `memo` keeps measures between rules that share them. */
+export function collect(data, given, built = {}, { quick = false, memo = {} } = {}) {
+  const rule = readRule(given, true), vals = rule.conditions.map((c) => (memo[`${c.measure} ${c.n} ${c.of ?? ''}`] ??= series(data, c, built))), trades = [], base = {}, now = [];
   const lastDay = Object.values(data).reduce((a, b) => (b.at(-1).d > a ? b.at(-1).d : a), ''), hit = (s, i, late = 0) => data[s][i].m !== false && rule.conditions.every((c, k) => { const v = newest(vals[k][s], i, late); return Number.isFinite(v) && OPS[c.op](v, c.value); });
   const warm = Math.max(...rule.conditions.map((c) => c.n)), fits = Object.keys(data).filter((s) => vals.every((v) => v[s].some(Number.isFinite))), few = fits.length < 10, own = {};
   // A rule that only some coins can meet (futures or blockchain data) is compared with buying those coins, not the whole market.
   for (const s of fits) {
     const b = data[s], can = (i) => vals.every((v) => Number.isFinite(v[s][i]));
-    for (let i = warm; i < b.length - 1; i++) { if (b[i].m === false || !can(i)) continue; const t = trade(b, i, rule, lastDay); if (t) (own[`${s}${b[i].d.slice(0, 4)}`] ??= []).push(t.net); if (t) for (const k of [b[i].d, b[i].d.slice(0, 7)]) (base[k] ??= []).push(t.net); }
+    if (!quick) for (let i = warm; i < b.length - 1; i++) { if (b[i].m === false || !can(i)) continue; const t = trade(b, i, rule, lastDay); if (t) (own[`${s}${b[i].d.slice(0, 4)}`] ??= []).push(t.net); if (t) for (const k of [b[i].d, b[i].d.slice(0, 7)]) (base[k] ??= []).push(t.net); }
     for (let i = warm; i < b.length - 1; i++) if (hit(s, i)) { const t = trade(b, i, rule, lastDay); if (!t) break; trades.push({ s, i, d: b[i].d, ...t }); i = t.out; }
     if (b.at(-1).d === lastDay && hit(s, b.length - 1, LATE)) now.push(s);
   }
   // Ordinary buying means any of the coins bought the same day. Comparing with the whole month would credit a rule that buys after falls for the market's own bounce.
   // With few coins, it means the same coin bought on any day of the same year.
   const avgOf = {}, ordinary = (t) => { const d = t.d, k = few ? `${t.s}${d.slice(0, 4)}` : d; return (avgOf[k] ??= mean(few ? own[k] : base[d]?.length >= 10 ? base[d] : base[d.slice(0, 7)])); };
-  const usable = trades.filter((t) => base[t.d.slice(0, 7)]).sort((a, b) => (a.d < b.d ? -1 : 1)); const btc = new Map((data.BTC ?? []).map((x) => [x.d, x.c])); for (const t of usable) { t.edge = t.net - ordinary(t); t.end = data[t.s][t.out].d; const a = btc.get(t.d), z = btc.get(t.end); if (a && z) t.btc = (z / a - 1 - roundTrip) * 100; } return { rule, trades: usable, hit, now, coins: fits.length, few, lastDay };
+  const usable = trades.filter((t) => quick || base[t.d.slice(0, 7)]).sort((a, b) => (a.d < b.d ? -1 : 1)); const btc = new Map((data.BTC ?? []).map((x) => [x.d, x.c])); for (const t of usable) { if (!quick) t.edge = t.net - ordinary(t); t.end = data[t.s][t.out].d; const a = btc.get(t.d), z = btc.get(t.end); if (a && z) t.btc = (z / a - 1 - roundTrip) * 100; } return { rule, trades: usable, hit, now, coins: fits.length, few, lastDay };
 }
 /** Rules earn their place on trades that ended before this day. Everything after it was set aside for one final look. */
 export const SPLIT = '2025-01-01';

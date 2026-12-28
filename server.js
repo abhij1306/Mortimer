@@ -1,11 +1,12 @@
 // The desk on a Sprite. The owner talks to Mortimer, watches the crew work, answers calls and changes settings.
-// Visitors can watch the shared shifts and dig up past trades and test a rule on past prices. They can never cause an AI or search request.
+// Visitors can watch the shared shifts and dig up past trades and test a rule on past prices. The only AI they can cause is one short argument over their own trade, out of a daily pot the owner sets.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname } from 'node:path';
 import { openClaude } from './src/agent/claude.js';
 import { CREW, ROSTER } from './src/agent/crew.js';
+import { left } from './src/agent/door.js';
 import { openDesk } from './src/agent/open.js';
 import { next, setAlarm } from './src/alarm.js';
 import { Awake } from './src/awake.js';
@@ -14,11 +15,12 @@ import { MEASURES, readRule } from './src/lab.js';
 import { fromOwner, scrubber } from './src/privacy.js';
 import { FIELDS } from './src/settings.js';
 import { METHOD } from './src/strategies.js';
+import { offers } from './src/offer.js';
 import { why } from './src/why.js';
 
 const DATA = process.env.DATA || 'data', PORT = +(process.env.PORT || 8080), bad = (m, code = 400) => Object.assign(new Error(m), { http: code }), today = () => new Date().toISOString().slice(0, 10), sha = (s) => createHash('sha256').update(String(s)).digest();
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
-const FILES = new Set(['index.html', 'style.css', 'app.js', 'feed.js', 'views.js', 'charts.js', 'grave.js', 'plain.js', 'terms.js', 'today.js', 'stage.js', 'show.js', 'eye.js', 'dom.js', 'fonts/shoulders.woff2', 'fonts/martian.woff2', 'fonts/archivo.woff2']);
+const FILES = new Set(['index.html', 'style.css', 'app.js', 'feed.js', 'views.js', 'charts.js', 'grave.js', 'plain.js', 'rule.js', 'terms.js', 'today.js', 'stage.js', 'show.js', 'deeds.js', 'eye.js', 'dom.js', 'fonts/shoulders.woff2', 'fonts/martian.woff2', 'fonts/archivo.woff2']);
 await mkdir(DATA, { recursive: true });
 /** The owner's code is made once and kept in a file only this machine's user can read. */
 let CODE = process.env.OWNER_CODE || (await readFile(`${DATA}/owner-code`, 'utf8').then((s) => s.trim(), async () => { const c = randomBytes(12).toString('hex'); await writeFile(`${DATA}/owner-code`, c, { mode: 0o600 }); return c; }));
@@ -47,7 +49,7 @@ const bare = ({ note, heard, examined, ...c }) => c;
 async function view(owner) {
   const s = desk.state, st = s.settings, last = market_as_of(), money = await purse.read();
   const crew = [...ROSTER, ...st.custom.map(({ id, name, job, does }) => ({ id, name, job, does, custom: true }))].map((c) => ({ ...c, off: st.crew_off.includes(c.id) || (c.id === 'options' && !st.options), can_switch: !!CREW[c.id] || !!c.custom }));
-  const common = { owner, next_shift: alarm.fault ? null : next(st), alarm_fault: owner ? alarm.fault : null, status: desk.status(), docket: docket(s), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tools: desk.book.tools, coins: s.coins ?? [], tries: desk.book.tries, book: bookNow(), record: s.record ?? null, past: s.past?.value ?? null, option_board: s.option_board?.value ?? null, lines: s.lines ?? null, shows: s.shows ?? {}, pulls: s.pulls ?? { no: 0, nah: 0, maybe: 0 } };
+  const common = { owner, next_shift: alarm.fault ? null : next(st), alarm_fault: owner ? alarm.fault : null, status: desk.status(), docket: docket(s), as_of: last, crew, fields: FIELDS, measures: Object.fromEntries(Object.entries(MEASURES).map(([k, v]) => [k, v[0]])), strategies: desk.book.all, tools: desk.book.tools, coins: s.coins ?? [], tries: desk.book.tries, book: bookNow(), record: s.record ?? null, past: s.past?.value ?? null, option_board: s.option_board?.value ?? null, door: st.visitor_budget && desk.client !== undefined ? left(money, st) : 0, lines: s.lines ?? null, shows: s.shows ?? {}, pulls: s.pulls ?? { no: 0, nah: 0, maybe: 0 } };
   if (owner) return { ...common, items: feed.items.map(thin), ready: !!desk.client, settings: st, calls: s.calls, hearings: s.hearings ?? [], guidance: s.guidance.filter((g) => !g.off), lessons: s.lessons.filter((l) => !l.off), pending: s.pending, spend: { day: money.day, all: money.usd, total: money.total } };
   const clean = scrubber(s), { account, mandate, day_budget, crew_orders, custom, ...limits } = st, { account: f1, mandate: f2, day_budget: f3, ...fields } = FIELDS;
   return { ...common, fields, crew: clean(crew), strategies: clean(common.strategies), tools: clean(common.tools), settings: { ...limits, crew_orders: {}, custom: [] }, calls: clean(s.calls.map(bare)), hearings: clean(s.hearings ?? []), guidance: [], lessons: clean(s.lessons.filter((l) => !l.off && !fromOwner(l, s))), pending: [], items: clean(feed.items.filter((x) => x.public).map(thin)) };
@@ -75,10 +77,10 @@ function live(req, res, owner, head) {
 
 // ---- rule tests for visitors: this machine's own processor, no AI, one at a time, remembered, and capped each day ----
 const seen = new Map(), tests = { day: '', n: 0, waiting: 0 };
-async function tryRule(given) {
-  let rule; try { rule = readRule(given); } catch (e) { throw bad(e.message); } const key = JSON.stringify([rule, market_as_of()]); if (seen.has(key)) return seen.get(key);
+async function tryRule(given, tries) {
+  let rule; try { rule = readRule(given); } catch (e) { throw bad(e.message); } const mine = Number.isInteger(tries) && tries > 0 ? Math.min(tries, 500) : null, key = JSON.stringify([rule, market_as_of(), mine]); if (seen.has(key)) return seen.get(key);
   if (tests.day !== today()) Object.assign(tests, { day: today(), n: 0 }); if (tests.n >= 200) throw bad('Today’s 200 tests are used up. Come back tomorrow', 429); if (tests.waiting >= 4) throw bad('Several tests are running. Try again in a minute', 503); tests.n++; tests.waiting++;
-  try { const r = await market.call('test', { rule, tries: desk.book.tries + 1 }, 90_000); if (seen.size > 300) seen.delete(seen.keys().next().value); seen.set(key, r); return r; } finally { tests.waiting--; }
+  try { const r = await market.call('test', { rule, tries: mine ?? desk.book.tries + 1 }, 90_000); if (seen.size > 300) seen.delete(seen.keys().next().value); seen.set(key, r); return r; } finally { tests.waiting--; }
 }
 /** The graveyard: past trades that looked like the one given, or every past trade under one of the desk's rules. Prices only, no AI. */
 const pulled = { day: '', by: new Map() }, graves = new Map(), digs = { day: '', n: 0, waiting: 0 }, WHY = 2, graveKey = (ask) => JSON.stringify([ask, market_as_of(), METHOD, WHY, kept().length]);
@@ -93,6 +95,11 @@ async function dig({ coin, stop, hold, ref }) {
   const rule = ref ? desk.book.get(String(ref))?.rule : null; if (ref && !rule) throw bad('That rule is not in the book'); const ask = rule ? { rule, code: desk.book.code(rule) } : { coin: String(coin ?? '').trim().toUpperCase().slice(0, 24), stop: Math.round(+stop), hold: Math.round(+hold) }, key = graveKey(ask); if (graves.has(key)) { const r = graves.get(key); if (r.error) throw bad(r.error); return r; }
   if (digs.day !== today()) Object.assign(digs, { day: today(), n: 0 }); if (digs.n >= 600) throw bad('Enough digging for one day. Come back tomorrow', 429); if (digs.waiting >= 12) throw bad('Too many people are digging. Try again in a moment', 503); digs.n++; digs.waiting++;
   try { const r = await (rule ? market.call('ghosts', ask, 60_000) : weighed(ask)).catch((e) => { throw bad(e.message); }); if (graves.size > 260) graves.delete(graves.keys().next().value); graves.set(key, r); return r; } finally { digs.waiting--; }
+}
+/** Work that keeps the price process busy for seconds. It counts as several digs, and only a few may wait. */
+async function heavy(cost, f) {
+  if (digs.waiting >= 6) throw bad('Too many people are at the door. Try again in a moment', 503); if (digs.day !== today()) Object.assign(digs, { day: today(), n: 0 }); if ((digs.n += cost) > 600) throw bad('Enough digging for one day. Come back tomorrow', 429); digs.waiting++;
+  try { return await f().catch((e) => { throw e.http ? e : bad(e.message); }); } finally { digs.waiting--; }
 }
 /** The page's first question for each coin is answered ahead of time and kept on disk, so a visitor who wakes this machine doesn't wait for years of prices to load. */
 const READY = `${DATA}/graves.json`; for (const [k, r] of JSON.parse(await readFile(READY, 'utf8').catch(() => '[]'))) graves.set(k, r);
@@ -113,11 +120,11 @@ function walkAhead() {
   const s = desk.state, { risk_per_call, risk_total, crash_loss, per_coin, invested, open_calls, calls_per_shift, proof, hold_min, hold_max } = s.settings, limits = { risk_per_call, risk_total, crash_loss, per_coin, invested, open_calls, calls_per_shift, proof, hold_min, hold_max }, key = JSON.stringify([market_as_of(), limits, METHOD]); if (walking || desk.busy || !desk.book.asOf || s.past?.key === key) return;
   walking = true; (desk.book.stale ? desk.regrade() : Promise.resolve()).then(() => market.call('walk', { settings: s.settings })).then(async (value) => { s.past = { key, value }; await desk.keep(); feed.tell({ refresh: true }); }, (e) => console.error('Walk:', e.message)).finally(() => { walking = false; });
 }
-const asked = new Set(), SALT = randomBytes(16);
+const fights = { day: '', by: new Map() }, asked = new Set(), SALT = randomBytes(16);
 const charts = new Map();
 const OPEN = {
   view: (_, owner) => { digAhead(); walkAhead(); betAhead(); return view(owner); },
-  test: ({ rule }) => tryRule(rule),
+  test: ({ rule, tries }) => tryRule(rule, tries),
   // Whoever tests one trade usually tries another, so the prices are loaded behind the first answer. Someone who only watches doesn't cost that memory.
   async pull(a, owner, who) {
     const r = await OPEN.dig({ coin: a.coin, stop: a.stop, hold: a.hold }); if (pulled.day !== today()) Object.assign(pulled, { day: today(), by: new Map() }); const n = (pulled.by.get(who) ?? 0) + 1; pulled.by.set(who, n);
@@ -125,8 +132,26 @@ const OPEN = {
   },
   /** Every version of the same trade, worked out once a day for a coin. */
   async versions({ coin }) {
-    const c = String(coin ?? '').trim().toUpperCase().slice(0, 24), key = `V ${c} ${market_as_of()}`; if (graves.has(key)) return graves.get(key); if (digs.waiting >= 6) throw bad('Too many people are begging him at once. Try again in a moment', 503); if (digs.day !== today()) Object.assign(digs, { day: today(), n: 0 }); if ((digs.n += 5) > 600) throw bad('Enough begging for one day. Come back tomorrow', 429); digs.waiting++;
-    try { const r = await market.call('versions', { coin: c }, 60_000).catch((e) => { throw bad(e.message); }); graves.set(key, r); return r; } finally { digs.waiting--; }
+    const c = String(coin ?? '').trim().toUpperCase().slice(0, 24), key = `V ${c} ${market_as_of()}`; if (graves.has(key)) return graves.get(key);
+    return heavy(5, async () => { const r = await market.call('versions', { coin: c }, 60_000); graves.set(key, r); return r; });
+  },
+  /** His crew argues over a visitor's trade, live. The only thing here that costs AI money, so it has its own small daily pot and a limit for each person. */
+  async fight(a, owner, who) {
+    const coin = String(a.coin ?? '').toUpperCase(), hold = Math.round(+a.hold), stop = Math.round(+a.stop); if (!(desk.state.coins ?? []).some(([c]) => c === coin)) throw bad('His crew only argues over the 40 most traded coins'); if (!(hold >= 2 && hold <= 180 && stop >= 3 && stop <= 50)) throw bad('Hold it 2 to 180 days, and get out 3 to 50% lower');
+    if (fights.day !== today()) Object.assign(fights, { day: today(), by: new Map() }); const n = fights.by.get(who) ?? 0; if (!owner && n >= 3) throw bad('Three fights a day is enough for anyone. Come back tomorrow', 429); await mind(); let r; try { r = await desk.fight({ coin, hold, stop }, owner); } catch (e) { throw bad(e.message, 429); } if (!r.again) fights.by.set(who, n + 1); return r;
+  },
+  /** One change at a time to a rule somebody made up, chosen on the years before 2025 and shown by the time since. */
+  async mend({ rule: given }) {
+    let rule; try { rule = readRule(given); } catch (e) { throw bad(e.message); } const key = `M ${JSON.stringify(rule)} ${market_as_of()}`; if (graves.has(key)) return graves.get(key);
+    return heavy(8, async () => { const r = await market.call('mend', { rule }, 90_000); graves.set(key, r); return r; });
+  },
+  /** What he would do instead. Everything in it was tested on past prices; it is worked out once a day for each question. */
+  async offer(a) {
+    const coin = String(a.coin ?? '').trim().toUpperCase().slice(0, 24), hold = Math.round(+a.hold), stop = Math.round(+a.stop), key = `O ${coin} ${hold} ${stop} ${market_as_of()} ${kept().map((t) => t.id)} ${desk.state.calls.filter((c) => c.status === 'waiting').map((c) => c.id)}`; if (graves.has(key)) return graves.get(key);
+    return heavy(5, async () => {
+      const mine = kept(), rules = mine.map(({ id, rule }) => ({ id, conditions: rule.conditions.filter((c) => !/^M\d+$/.test(c.measure)) })), r = await market.call('ghosts', { coin, hold, stop, rules }, 60_000), spec = { structure: 'bull_call_spread', days: 30, near_delta: 0.4, far_delta: 0.15 }, bet = await Promise.all([market.call('structure', spec, 60_000), market.call('testOptions', { spec }, 60_000)]).then(([p, test]) => ({ ...p, test }), () => null), b = await market.call('better', { coin: r.coin, hold, stop }, 60_000).catch(() => null);
+      const out = offers({ r, b, bet, names: Object.fromEntries(desk.state.coins ?? []), kept: mine.map((t) => ({ id: t.id, idea: t.idea, rule: t.rule, grade: t.grade_now, overall: t.grade, since: t.trial.since, before: t.trial.before, matches: t.matches_now, call: desk.state.calls.find((c) => c.status === 'waiting' && c.ref === t.id)?.coin, call_id: desk.state.calls.find((c) => c.status === 'waiting' && c.ref === t.id)?.id, needs: r.needs.find((x) => x.id === t.id).needs })) }); graves.set(key, out); return out;
+    });
   },
   dig: (a) => { if (!market.p && desk.state.coins) market.call('status', {}, 60_000).catch(() => {}); return dig(a); },
   step({ item, step }, owner) { const x = feed.items.find((q) => q.id === item && (owner || q.public)), s = x?.steps?.find((q) => q.id === step); if (!s) throw bad('That step is gone'); return owner ? s : scrubber(desk.state)(s); },

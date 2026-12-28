@@ -1,6 +1,6 @@
 // The graveyard: what really became of past trades that started out looking like yours. Coins that later died are in it.
 // No model and no opinion here, only prices.
-import { MEASURES, newest, roundTrip, sig, testRule, trade } from './lab.js';
+import { MEASURES, SPLIT, newest, roundTrip, sig, testRule, trade } from './lab.js';
 
 const round = (x, n = 1) => (Number.isFinite(x) ? Math.round(x * 10 ** n) / 10 ** n : null), mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, middle = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
 const FALL = [[5, 'within 5% of its 90-day high'], [20, '5 to 20% under its 90-day high'], [40, '20 to 40% under its 90-day high'], [65, '40 to 65% under its 90-day high'], [101, 'more than 65% under its 90-day high']], SWING = [[1.5, 'very calm, moving under 1.5% a day'], [2.5, 'calm, moving 1.5 to 2.5% a day'], [4, 'moving 2.5 to 4% a day'], [6, 'rough, moving 4 to 6% a day'], [Infinity, 'violent, moving over 6% a day']];
@@ -47,12 +47,17 @@ function need(m, s, c) {
 }
 function rank(m, s, n) { const r = (k) => MEASURES.return[1](m.data[k], m.data[k].length - 1, n), all = (m.now ?? Object.keys(m.data)).map(r).filter(Number.isFinite), me = r(s); return Number.isFinite(me) && all.length > 1 ? (100 * all.filter((x) => x < me).length) / (all.length - 1) : NaN; }
 
+/** Every past trade that looked the same on its first day, with these exits. The likeness is loosened only when too few days match. */
+function gather(m, s, exits) {
+  m.looks ??= looks(m.data); const me = m.looks[s].at(-1); if (!me) throw new Error(`${m.names[s] ?? s} has less than 200 days of prices. Nothing can be compared with it yet`);
+  const lastDay = m.asOf, alike = (use) => { const out = []; for (const [c, b] of Object.entries(m.data)) { const l = m.looks[c]; for (let i = 200; i < b.length - 1; i++) { const x = l[i]; if (!x || b[i].m === false || use.some((k) => x[k] !== me[k])) continue; const t = trade(b, i, exits, lastDay); if (!t) break; out.push({ s: c, i, ...t }); i = t.out; } } return out; };
+  let use = [0, 1, 2, 3], trades = alike(use); for (const without of [2, 1]) if (trades.length < 40) { use = use.filter((k) => k !== without); trades = alike(use); } if (trades.length < 5) throw new Error('Too few past days looked like this one'); return { me, use, trades };
+}
+
 /** Buying `coin` today, getting out `stop` % below, and holding `hold` days at most: what became of every past trade that looked the same on its first day. */
 export function lookalikes(m, { coin, stop = 15, hold = 30, rules = [] }) {
   const s = find(m, coin), exits = { stop_pct: +stop, target_pct: 1e6, hold_days: Math.round(+hold) }; if (!(exits.stop_pct >= 3 && exits.stop_pct <= 50)) throw new Error('The stop is 3 to 50%'); if (!(exits.hold_days >= 2 && exits.hold_days <= 180)) throw new Error('Hold it 2 to 180 days');
-  m.looks ??= looks(m.data); const me = m.looks[s].at(-1); if (!me) throw new Error(`${m.names[s] ?? s} has less than 200 days of prices. Nothing can be compared with it yet`);
-  const lastDay = m.asOf, alike = (use) => { const out = []; for (const [c, b] of Object.entries(m.data)) { const l = m.looks[c]; for (let i = 200; i < b.length - 1; i++) { const x = l[i]; if (!x || b[i].m === false || use.some((k) => x[k] !== me[k])) continue; const t = trade(b, i, exits, lastDay); if (!t) break; out.push({ s: c, i, ...t }); i = t.out; } } return out; };
-  let use = [0, 1, 2, 3], trades = alike(use); for (const without of [2, 1]) if (trades.length < 40) { use = use.filter((k) => k !== without); trades = alike(use); } if (trades.length < 5) throw new Error('Too few past days looked like this one');
+  const { me, use, trades } = gather(m, s, exits), lastDay = m.asOf;
   trades.sort((a, b) => (m.data[a.s][a.i].d < m.data[b.s][b.i].d ? -1 : 1));
   const facts = [`${me[0] ? 'above' : 'below'} its 200-day average`, FALL[me[1]][1], SWING[me[2]][1], `with Bitcoin ${me[3] ? 'above' : 'below'} its own 200-day average`], r = tell(m.data, m.names, trades, lastDay), btc = m.data.BTC, on = Object.fromEntries(btc.map((x, i) => [x.d, i]));
   const beside = trades.map((t) => { const a = on[m.data[t.s][t.i].d], z = on[m.data[t.s][t.out].d]; return a >= 0 && z >= 0 ? (btc[z].c / btc[a].c - 1 - roundTrip) * 100 : null; }).filter(Number.isFinite);
@@ -68,6 +73,14 @@ export const HOLDS = [7, 14, 30, 60, 90, 180], STOPS = [5, 8, 10, 15, 20, 25, 30
 export function versions(m, { coin }) {
   const all = []; let r; for (const hold of HOLDS) for (const stop of STOPS) { r = lookalikes(m, { coin, stop, hold }); all.push({ hold, stop, past: r.past, lost: 100 - r.won_pct, average_pct: r.average_pct, bitcoin_pct: r.bitcoin_same_days_pct, ok: r.verdict === 'breathing' }); }
   const over = (x) => x.average_pct - (r.coin === 'BTC' ? 0 : x.bitcoin_pct), best = [...all].sort((a, b) => b.ok - a.ok || over(b) - over(a))[0]; return { coin: r.coin, name: r.name, listed: r.listed, all, ok: all.filter((x) => x.ok).length, best };
+}
+
+/** A better version of the same purchase, found without fooling anyone: it is picked only on trades that ended before 2025, then shown by what it did on the ones since, next to the version that was asked for. */
+export function better(m, { coin, hold, stop }) {
+  const s = find(m, coin), on = Object.fromEntries(m.data.BTC.map((x) => [x.d, x.c])), sum = (a) => (a.length ? { trades: a.length, lost: Math.round((100 * a.filter((t) => t.net <= 0).length) / a.length), average_pct: round(mean(a.map((t) => t.net))), bitcoin_pct: round(mean(a.map((t) => t.btc))) } : { trades: 0 });
+  const run = (h, x) => { const all = gather(m, s, { stop_pct: x, target_pct: 1e6, hold_days: h }).trades.map((t) => ({ net: t.net, from: m.data[t.s][t.i].d, to: m.data[t.s][t.out].d })).map((t) => ({ ...t, btc: (on[t.to] / on[t.from] - 1 - roundTrip) * 100 })).filter((t) => Number.isFinite(t.btc)); return { hold: h, stop: x, before: sum(all.filter((t) => t.to < SPLIT)), since: sum(all.filter((t) => t.from >= SPLIT)) }; };
+  const over = (q) => q.average_pct - (s === 'BTC' ? 0 : q.bitcoin_pct), yours = run(+hold, +stop), all = HOLDS.flatMap((h) => STOPS.map((x) => run(h, x))).filter((v) => v.before.trades >= 30), pick = all.sort((a, b) => over(b.before) - over(a.before))[0] ?? null;
+  return { coin: s, tried: all.length, yours, pick, held: !!pick && pick.since.trades >= 30 && pick.since.average_pct > 0 && over(pick.since) > 0 };
 }
 
 /** Every past trade under one of the desk's own rules, for the card of a call. */

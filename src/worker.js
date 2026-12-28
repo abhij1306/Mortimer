@@ -10,7 +10,7 @@ const ops = {
   load: (a) => m.load(a), status: () => m.status(),
   plan: ({ kind, ...a }) => (kind === 'option' ? planOption : planCoin)({ ...a, m }), book: ({ calls, settings }) => book(calls, m, settings), follow: ({ calls }) => { const news = follow(calls, m); return { calls, news: news.map((c) => c.id) }; }, record: ({ calls }) => record(calls),
 };
-for (const k of ['regime', 'scan', 'chart', 'futures', 'chain', 'test', 'after', 'volatility', 'structure', 'testOptions', 'optionRecord', 'optionBoard', 'structures', 'candles', 'board', 'ghosts', 'versions', 'build']) ops[k] = (a) => m[k](a ?? {});
+for (const k of ['regime', 'scan', 'chart', 'futures', 'chain', 'test', 'after', 'volatility', 'structure', 'testOptions', 'optionRecord', 'optionBoard', 'structures', 'candles', 'board', 'ghosts', 'versions', 'better', 'mend', 'build']) ops[k] = (a) => m[k](a ?? {});
 // The walk through the past takes a while. It gives way after every month it works through, so nobody waits behind it.
 let line = Promise.resolve();
 const aside = { walk: async ({ settings }) => { if (!m.data) { const ready = line.then(() => m.data ?? m.load()); line = ready.catch(() => {}); await ready; } return walk(m, STARTERS, settings); } };
