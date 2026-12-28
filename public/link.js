@@ -7,6 +7,6 @@ export async function connect({ onState, onMeeting, onLive, onProblem }) {
   return {
     change: async (_, name, body) => (await call('/api/do', { name, body: { ...body, plan: body?.plan?.id } })).state,
     meet: d.mind ? async () => { onLive((await call('/api/meet', {})).live); follow(); } : null,
-    ask: d.mind ? async (q) => (await call('/api/ask', { q })).answer : null, askNote: `AI used today: $${d.spent.usd.toFixed(2)} of a $${d.spent.limit} daily limit.`,
+    ask: d.mind ? async (q) => (await call('/api/ask', { q })).answer : null, askNote: d.free ? 'Each question uses a little of Google’s free daily AI allowance.' : `AI used today: $${d.spent.usd.toFixed(2)} of a $${d.spent.limit} daily limit.`,
   };
 }

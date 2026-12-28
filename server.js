@@ -22,9 +22,10 @@ function meet() {
   })().catch((e) => { problem = e.message; console.error(e.message); }).finally(() => { live = null; spawn('sprite-env', ['keep-awake', '--release'], { stdio: 'ignore' }).on('error', () => {}); });
   return live;
 }
+const isFree = async () => { const c = await discover(); return !!c.gemini && !(c.anthropic ?? c.claude); };
 const hasMind = async () => { const c = await discover(); return !!(c.anthropic ?? c.claude ?? c.gemini); };
 const API = {
-  async desk() { return { state: await load('desk.json', newState()), meeting: await load('last-meeting.json', null), live, problem, spent: { ...(await purse(`${DATA}/spend.json`).read()), limit: DAY_LIMIT }, mind: await hasMind() }; },
+  async desk() { return { state: await load('desk.json', newState()), meeting: await load('last-meeting.json', null), live, problem, spent: { ...(await purse(`${DATA}/spend.json`).read()), limit: DAY_LIMIT }, mind: await hasMind(), free: await isFree() }; },
   do: ({ name, body = {} }) => alone(async () => {
     const b = { ...body, today: today() }; if (['approve', 'reject'].includes(name)) { const m = await load('last-meeting.json', null); b.plan = m?.plans.find((p) => p.id === body.plan); if (!b.plan) throw bad('That plan is no longer on the table'); if (m.date !== b.today) throw bad('That plan is from an earlier day. Hold a new meeting first'); }
     let s; try { s = act(await load('desk.json', newState()), name, b); } catch (e) { throw bad(e.message); } await put('desk.json', s); return { state: s };
