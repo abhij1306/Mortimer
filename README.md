@@ -2,9 +2,13 @@
 
 The humans left. The market didn't. Mortimer is the machine that kept it open: an AI agent who runs a crypto trading desk and answers to one human, you.
 
-You talk to Mortimer. It sends a crew of specialists to work, reads their reports against each other, and brings you the few trades that survive. You approve, reject, or change how the desk works.
+You tell Mortimer what you want in your own words: "Bitcoin feels weak. Find me one trade with small risk." It says how it will go about it, picks which specialists to send, makes them answer each other, and comes back with the few trades that survive, or with none.
 
-![Mortimer's first page: one trade idea with what it could lose and make, the case for it and the case against it](docs/mortimer.jpg)
+You can step in while they work and it changes course. You can approve a trade, reject it or argue with it; if your argument holds, it cuts or withdraws the trade, and it remembers what you told it. Anything Settings can do, you can also just ask for.
+
+Visitors don't give orders, so they watch a real recorded run in four steps: he plans, they dig, they argue, the verdict. It is marked as recorded and sped up. They can also test a trade of their own.
+
+![A recorded run: five agents at work, each with what it is doing and what it found](docs/mortimer.jpg)
 
 **This is not financial advice.** Nothing here can place an order, and it has no exchange account. Every call is followed on real prices afterwards and scored, approved or not.
 

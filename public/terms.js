@@ -10,7 +10,7 @@ const TERMS = [
   ['open interest', 'The total size of futures bets still open. A big rise means more borrowed money in the market.'],
   ['funding(?: rates?| data)?', 'A small regular fee between people betting on a rise and people betting on a fall. It shows which side is crowded.'],
   ['futures', 'Bets on a coin’s later price, usually with borrowed money.'],
-  ['shorts?', 'People who make money if the price falls.'],
+  ['shorts|short sellers?', 'People who make money if the price falls.'],
   ['longs', 'People who make money if the price rises.'],
   ['volatility', 'How much the price swings. High means big moves, up or down.'],
   ['correlation', 'How closely two prices move together. 1 is lockstep, 0 is no link.'],
@@ -19,7 +19,7 @@ const TERMS = [
   ['ETFs?', 'A fund you can buy on the stock market that holds the coin for you.'],
   ['(?:put )?credit spreads?|put spreads?', 'Two options at once: you are paid now, and lose a known amount if the price goes the wrong way.'],
   ['iron condors?', 'Four options that pay if the price stays inside a range. The largest loss is known.'],
-  ['puts?', 'An option that gains when the price falls.'],
+  ['(?<=\\b(?:a|the|long|short|bear|bitcoin) )puts?|puts?(?= options?| position)', 'An option that gains when the price falls.'],
   ['options?(?= trade| position| prices?|\\b)', 'A contract that pays depending on where the price is on a set day.'],
   ['premium', 'The price paid for an option.'],
   ['on-chain', 'Read from the blockchain itself, where every transfer is public.'],
@@ -28,6 +28,11 @@ const TERMS = [
   ['mainnet', 'The real, live version of a blockchain, as opposed to a test copy.'],
   ['drawdown', 'How far the price has fallen from its highest point.'],
 ].map(([re, say]) => [new RegExp(`(^|[^\\w&;-])(${re})(?![\\w-])`, 'i'), say]);
+const rules = new Map();
+/** Tells this module what the numbered rules are called, so a reader never meets a bare "T8". */
+export const learn = (list) => { for (const r of list) { const n = r.idea.split(':')[0]; rules.set(r.id, n.length <= 48 && !/T\d/.test(n) ? n.charAt(0).toLowerCase() + n.slice(1) : `rule ${r.id}`); } };
+/** An agent's words with rule numbers turned into names. */
+export const named = (t) => String(t ?? '').replace(/\b(rules?|test) (?=T\d+\b)/gi, (m, w) => (/^rules$/i.test(w) ? m : '')).replace(/\b(T\d+) \(([^)]*)\)/g, (m, id, says) => (rules.has(id) && says.toLowerCase() === rules.get(id) ? says : m)).replace(/ \((T\d+)\)/g, (m, id) => (rules.has(id) ? '' : m)).replace(/\bT\d+\b/g, (id) => rules.get(id) ?? id).replace(/^[a-z]/, (c) => c.toUpperCase());
 /** Takes text that is already safe HTML. Marks the first use of each term, never inside a tag, at most five in one piece. */
 export function explain(html) {
   const parts = html.split(/(<[^>]*>)/), found = [];

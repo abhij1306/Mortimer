@@ -4,12 +4,14 @@ import { $, clock, day, esc, post, price } from './dom.js';
 import { wake } from './eye.js';
 import { dead, grave } from './grave.js';
 import { callCard, describe, evidence, item } from './feed.js';
-import { jobOf, watchHints } from './terms.js';
-import { ticker, title, today } from './today.js';
+import { jobOf, learn, watchHints } from './terms.js';
+import { jump, roll, show, toggle } from './stage.js';
+import { ticker, title, today, waiting } from './today.js';
 import { blank, calls, fine, settings, strategies } from './views.js';
 
 let st = null, view = 'today', source = null, seeing = null, sticky = true; const open = new Set(), ui = { rule: blank(), result: null, dig: { coin: 'SOL', hold: 30, stop: 15 }, dug: null }, bars = new Map(), eye = wake($('eye')), BLADES = ['regime', 'technical', 'options', 'news', 'positioning', 'onchain', 'risk', 'review'];
-const VIEWS = [['today', 'Today', 'Today'], ['grave', 'Test a trade', 'Test'], ['talk', 'Agents at work', 'Agents'], ['calls', 'Trade ideas', 'Ideas'], ['strategies', 'What works', 'Rules'], ['settings', 'Settings', 'Settings']], SUGGEST = [['Run the agents now', null], ['What could lose me the most right now?'], ['Find me one calm coin']];
+const HOME = { true: [['talk', 'Mortimer', 'Mortimer']], false: [['today', 'Watch them work', 'Watch'], ['grave', 'Test a trade', 'Test']] }, FILES = { true: [['calls', 'Trade ideas', 'Ideas'], ['grave', 'Test a trade', 'Test'], ['strategies', 'What works', 'Rules'], ['settings', 'Settings', 'Settings']], false: [['calls', 'Trade ideas', 'Ideas'], ['strategies', 'What works', 'Rules'], ['talk', 'Every word', 'Log'], ['settings', 'Settings', 'Settings']] }, SUGGEST = [['Run the agents now', null], ['Bitcoin feels weak. Find me one trade with small risk.'], ['What could lose me the most right now?']];
+let played = {}; const light = (busy) => { const k = JSON.stringify(busy); if (light.k === k) return; light.k = k; played = busy; if (st) crew(); };
 const toast = (t) => { const x = $('toast'); x.textContent = t; x.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => x.classList.remove('on'), 5000); };
 const attempt = async (f) => { try { return await f(); } catch (e) { toast(e.message); } };
 
@@ -20,8 +22,8 @@ function listen() {
   source.onerror = () => { source?.close(); source = null; if (++lost < 6 && st.status.busy) setTimeout(() => load().then(listen).catch(() => {}), 3000); };
 }
 let soon; const later = () => { clearTimeout(soon); soon = setTimeout(() => load().catch(() => {}), 500); };
-async function load() { const next = await post('view'); st = next; render(); }
-function put(x) { const i = st.items.findIndex((q) => q.id === x.id); if (i < 0) st.items.push(x); else st.items[i] = x; draw(x); if (view === 'today') { clearTimeout(put.t); put.t = setTimeout(page, 250); } }
+async function load() { const next = await post('view'); st = next; learn(st.strategies); render(); }
+function put(x) { const i = st.items.findIndex((q) => q.id === x.id); if (i < 0) st.items.push(x); else st.items[i] = x; draw(x); if (['today', 'talk'].includes(view)) { clearTimeout(put.t); put.t = setTimeout(page, 250); } }
 
 // ---- conversation ----
 const near = () => { const s = $('scroll'); return s.scrollHeight - s.scrollTop - s.clientHeight < 140; };
@@ -41,34 +43,36 @@ function plots(root) {
 const working = () => st.items.filter((x) => x.status === 'working' && (x.kind === 'run' || x.kind === 'lead'));
 function crew() {
   const w = working(), by = Object.fromEntries(w.filter((x) => x.kind === 'run').map((x) => [x.who, x])), lead = w.some((x) => x.kind === 'lead');
-  $('crew').innerHTML = st.crew.map((c) => { const x = by[c.id], on = c.id === 'lead' ? lead || st.status.busy : !!x, s = x?.steps?.findLast((q) => q.state === 'working'); return `<li class="${on ? 'on' : ''} ${c.off ? 'off' : ''}" title="${esc(c.does)}"><i class="lamp"></i><b>${esc(c.name)}</b><span>${c.off ? 'Off' : x ? esc(s ? describe(s, st) : 'Working') : esc(jobOf(c.id, c.job))}</span></li>`; }).join('');
-  const own = Object.keys(by).filter((k) => !BLADES.includes(k)).length; eye.set({ seg: BLADES.map((k, i) => (by[k] ? 1 : i === 7 && own ? 0.6 : 0)), open: st.status.busy ? 1 : 0, heat: st.status.busy ? 1 : 0, big: 0 });
+  $('crew').innerHTML = st.crew.map((c) => { const x = by[c.id] ?? (played[c.id] ? { said: played[c.id] } : null), on = c.id === 'lead' ? lead || st.status.busy || Object.keys(played).length > 0 : !!x; return `<li class="${on ? 'on' : ''} ${c.off ? 'off' : ''}" title="${esc(c.does)}"><i class="lamp"></i><b>${esc(c.name)}</b><span>${c.off ? 'Off' : x ? 'Working' : esc(jobOf(c.id, c.job))}</span></li>`; }).join('');
+  const own = Object.keys(by).filter((k) => !BLADES.includes(k)).length; eye.set({ seg: BLADES.map((k, i) => (by[k] || played[k] ? 1 : i === 7 && own ? 0.6 : 0)), open: st.status.busy || Object.keys(played).length ? 1 : 0, heat: st.status.busy || Object.keys(played).length ? 1 : 0, big: 0 });
 }
 /** Two copies side by side, so the second is on screen by the time the first has left. */
 function led() { const el = $('led'), t = ticker(st); if (el.html === t) return; el.html = t; el.innerHTML = `<p><span>${t}</span><span>${t}</span></p>`; el.style.setProperty('--long', `${Math.max(30, el.firstChild.scrollWidth / 2 / 60)}s`); }
 function chrome() {
   led();
-  const due = st.calls.filter((c) => c.answer === null && c.status === 'waiting').length, tab = (k, t) => `<button data-go="${k}" class="${view === k ? 'on' : ''}" ${view === k ? 'aria-current="page"' : ''}>${t}${k === 'today' && due ? `<em aria-label="${due} waiting">${due}</em>` : ''}</button>`;
-  $('nav').innerHTML = VIEWS.map(([k, t]) => tab(k, k === 'talk' && st.owner ? 'Talk to Mortimer' : t)).join(''); $('tabs').innerHTML = VIEWS.map(([k, , t]) => tab(k, k === 'talk' && st.owner ? 'Talk' : t)).join(''); $('desk').dataset.view = view; $('desk').classList.toggle('busy', st.status.busy);
-  $('say').innerHTML = view === 'today' ? `<h1>${title(st)}</h1>` : `<b>${st.owner ? 'Mortimer' : 'Agents at work'}</b><span>${st.status.shift ? 'Hunting for trades' : st.status.hearing ? `Arguing over a trade: ${esc(st.status.hearing)}` : st.status.busy ? 'Working' : st.owner ? 'Ready' : 'Resting'}</span>`;
+  const due = st.calls.filter((c) => c.answer === null && c.status === 'waiting').length, tab = (k, t) => `<button data-go="${k}" class="${view === k ? 'on' : ''}" ${view === k ? 'aria-current="page"' : ''}>${t}${k === (st.owner ? 'talk' : 'calls') && due ? `<em aria-label="${due} waiting">${due}</em>` : ''}</button>`;
+  $('nav').innerHTML = HOME[st.owner].map(([k, t]) => tab(k, t)).join(''); $('files').innerHTML = FILES[st.owner].map(([k, t]) => tab(k, t)).join(''); $('tabs').innerHTML = [...HOME[st.owner], ...FILES[st.owner]].map(([k, , t]) => tab(k, t)).join(''); $('desk').dataset.view = view; $('desk').classList.toggle('owner', st.owner); $('desk').classList.toggle('busy', st.status.busy);
+  $('say').innerHTML = view === 'today' ? `<h1>${title(st)}</h1>` : `<b>${st.owner ? 'Mortimer' : 'Every word they said'}</b><span>${st.status.shift ? 'Hunting for trades' : st.status.hearing ? `Arguing over a trade: ${esc(st.status.hearing)}` : st.status.busy ? 'Working' : st.owner ? (due ? `${due === 1 ? 'One idea waits' : `${due} ideas wait`} for you` : 'Ready') : 'Resting'}</span>`;
   $('foot').innerHTML = `${st.owner ? `<p>AI today $${st.spend.day.toFixed(2)} of $${st.settings.day_budget}</p>` : ''}${fine(st)}`; $('fine').innerHTML = fine(st);
   const box = $('ask'), was = $('words')?.value ?? '', focus = document.activeElement?.id === 'words';
-  const html = st.owner ? `${!st.status.busy ? `<div class="suggest">${SUGGEST.map(([t, v], i) => `<button type="button" ${i === 0 ? 'data-shift' : `data-say="${esc(t)}"`}>${esc(t)}</button>`).join('')}</div>` : ''}<div class="box"><textarea id="words" rows="1" maxlength="4000" placeholder="${st.ready ? 'Ask about a coin, a trade or the market' : 'There is no Claude connector on this machine yet.'}" aria-label="Message Mortimer" ${st.ready ? '' : 'disabled'}></textarea>${st.status.busy ? '<button type="button" class="stop" data-do="stop">Stop</button>' : ''}<button class="send">Send</button></div>` : '<p class="watching"><button type="button" class="plain" data-go="grave">Test a trade of your own</button></p>';
+  const html = st.owner ? `${!st.status.busy ? `<div class="suggest">${SUGGEST.map(([t, v], i) => `<button type="button" ${i === 0 ? 'data-shift' : `data-say="${esc(t)}"`}>${esc(t)}</button>`).join('')}</div>` : ''}<div class="box"><textarea id="words" rows="1" maxlength="4000" placeholder="${st.ready ? (st.status.busy ? 'Step in. He hears you while he works.' : 'Tell Mortimer what you want') : 'There is no Claude connector on this machine yet.'}" aria-label="Message Mortimer" ${st.ready ? '' : 'disabled'}></textarea>${st.status.busy ? '<button type="button" class="stop" data-do="stop">Stop</button>' : ''}<button class="send">Send</button></div>` : '<p class="watching"><button type="button" class="plain" data-go="today">Watch a run instead</button></p>';
   if (box.html !== html) { box.html = html; box.innerHTML = html; if ($('words')) { $('words').value = was; if (focus) $('words').focus(); grow(); } } crew();
 }
 const grow = () => { const t = $('words'); if (!t || !t.scrollHeight) return; t.style.height = 'auto'; t.style.height = `${Math.min(180, t.scrollHeight)}px`; };
 function pane() {
   const el = $('side'); $('desk').classList.toggle('peek', !!seeing); $('side').inert = !seeing; if (!seeing) { el.html = ''; el.innerHTML = ''; return; } let html = '', name = '';
-  if (seeing.call) { const c = st.calls.find((q) => q.id === seeing.call); if (!c) { seeing = null; return pane(); }  html = `<article class="call">${callCard(c, st, { full: true })}</article>`; } else { const x = st.items.find((q) => q.id === seeing.item), s = x?.steps?.find((q) => q.id === seeing.step); if (!s) { seeing = null; return pane(); } name = describe(s, st); html = `<p class="mono">${esc(x.name ?? 'Mortimer')}, ${clock(x.at)}</p>${evidence(s, st)}`; }
+  if (seeing.call) { const c = st.calls.find((q) => q.id === seeing.call); if (!c) { seeing = null; return pane(); }  html = `<article class="call">${callCard(c, st, { full: true })}</article>`; } else { const x = st.items.find((q) => q.id === seeing.item), s = x?.steps?.find((q) => q.id === seeing.step); if (!s) { seeing = null; return pane(); } name = describe(s, st); if (s.data === undefined && !s.error && s.state !== 'working' && !s.asked) { s.asked = true; post('step', { item: x.id, step: s.id }).then((r) => { s.data = r.data ?? {}; }, (e) => { s.error = e.message; }).then(pane); } html = s.data === undefined && !s.error ? '<p class="think">Fetching what it saw</p>' : `<p class="mono">${esc(x.name ?? 'Mortimer')}, ${clock(x.at)}</p>${evidence(s, st)}`; }
   const full = `<button class="plain back" data-close>Close</button>${seeing.call ? '' : `<h2>${esc(name)}</h2>`}${html}`; if (el.html !== full || !el.querySelector('.back')) { el.html = full; el.innerHTML = full; plots(el); }
 }
-function page() { const f = { today: () => today(st, ui), calls: () => calls(st), strategies: () => strategies(st, ui), settings: () => settings(st, ui), grave: () => grave(st, ui) }[view]; const el = $('page'); if (!f) { el.innerHTML = ''; el.html = ''; return; } const h = f(); if (el.html === h) return; if (el.contains(document.activeElement) && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName) && !['strategies', 'grave'].includes(view)) { el.stale = true; return; } el.html = h; el.innerHTML = h; plots(el); if (view === 'grave') { const old = ui.played === ui.dug; dead($('pit'), ui.dug, old); if (!old && ui.dug) el.firstChild.classList.add('fresh'); ui.played = ui.dug; } }
+function page() { const f = { today: () => today(st, ui), talk: () => (st.owner ? waiting(st) : ''), calls: () => calls(st), strategies: () => strategies(st, ui), settings: () => settings(st, ui), grave: () => grave(st, ui) }[view]; const el = $('page'); if (!f) { el.innerHTML = ''; el.html = ''; return; } const h = f(); if (el.html === h) return; if (el.contains(document.activeElement) && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName) && !['strategies', 'grave'].includes(view)) { el.stale = true; return; } el.html = h; el.innerHTML = h; plots(el); if (view === 'today') { show(light); } else light({}); if (view === 'talk' && sticky) $('scroll').scrollTop = $('scroll').scrollHeight; if (view === 'grave') { const old = ui.played === ui.dug; dead($('pit'), ui.dug, old); if (!old && ui.dug) el.firstChild.classList.add('fresh'); ui.played = ui.dug; } }
 /** Digs up past trades. The address keeps the question, so a result can be passed on. */
 async function digUp(ask) {
   const mine = (ui.asked = JSON.stringify(ask)); Object.assign(ui, { digging: true, hole: null, dug: null }); if (view !== 'grave') go('grave', true); else page(); try { const r = await post('dig', ask); if (ui.asked !== mine) return; ui.dug = { ...r, ref: ask.ref ?? null, call: ask.call ?? null }; if (!ask.ref) history.replaceState(null, '', `#${r.coin}-${r.hold}-${r.stop}`); } catch (x) { if (ui.asked !== mine) return; ui.hole = x.message; } ui.digging = false; page();
 }
 function render() { chrome(); const ids = new Set(st.items.map((x) => `i-${x.id}`)); for (const el of [...$('feed').children]) if (!ids.has(el.id)) el.remove(); for (const x of st.items) draw(x); pane(); page(); }
-function go(v, quiet) { view = v; $('desk').classList.remove('down'); seeing = null; $('desk').classList.remove('peek'); chrome(); page(); pane(); $('scroll').scrollTop = v === 'talk' ? $('scroll').scrollHeight : 0; sticky = true; grow(); if (v === 'grave' && !quiet && !ui.dug && !ui.digging) digUp({ ...ui.dig }); }
+/** Brings the idea that waits for an answer into view, as the first thing the owner sees. */
+const land = () => { const due = view === 'talk' && document.querySelector('.due'); if (due && !st.status.busy) { sticky = false; due.scrollIntoView(); } };
+function go(v, quiet) { if (st.owner && v === 'today') v = 'talk'; view = v; $('desk').classList.remove('down'); seeing = null; $('desk').classList.remove('peek'); chrome(); page(); pane(); $('scroll').scrollTop = v === 'talk' && st.owner ? $('scroll').scrollHeight : 0; sticky = true; grow(); land(); document.fonts.ready.then(() => requestAnimationFrame(land)); if (v === 'grave' && !quiet && !ui.dug && !ui.digging) digUp({ ...ui.dig }); }
 const see = (x) => { seeing = x; pane(); $('side').scrollTop = 0; $('desk').classList.add('peek'); };
 
 // ---- clicks ----
@@ -84,6 +88,9 @@ document.addEventListener('click', async (e) => {
   if (d.petition !== undefined) { const { coin, hold, stop } = ui.dug, k = `${coin}-${hold}-${stop}`; b.disabled = true; try { await post('ask', { coin, hold, stop }); (ui.wanted ??= new Set()).add(k); try { localStorage.setItem('asked', JSON.stringify([...ui.wanted].slice(-60))); } catch { /* fine */ } await load(); toast(`${ui.dug.name} is on the list.`); } catch (x) { b.disabled = false; toast(x.message); } return; }
   if (d.dug) { const [coin, hold, stop] = d.dug.split('-'); ui.dig = { coin, hold: +hold, stop: +stop }; $('scroll').scrollTop = 0; return digUp({ ...ui.dig }); }
   if (d.hearing) { go('talk'); sticky = false; return $(`i-${d.hearing}`)?.scrollIntoView(); }
+  if (d.act !== undefined) { jump(+d.act); return show(light); } if (d.play !== undefined) { toggle(); return show(light); } if (d.read) { const id = st.items.find((x) => x.talk === d.read)?.id; go('talk'); sticky = false; return $(`i-${id}`)?.scrollIntoView(); }
+  if (d.share) { await attempt(() => post('share', { talk: d.share, on: !!d.on })); toast(d.on ? 'Visitors can watch this now.' : 'Hidden from visitors.'); return attempt(load); }
+  if (d.argue) { const c = st.calls.find((q) => q.id === d.argue), t = b.parentElement.querySelector('input').value.trim(); if (!t) { b.parentElement.querySelector('input').focus(); return toast('Write your argument first.'); } b.parentElement.querySelector('input').value = ''; return send(() => post('say', { text: `About ${c.id}, ${c.kind === 'option' ? c.name : `buying ${c.name}`}: ${t}` })); }
   if (d.shift !== undefined) return send(() => post('shift')); if (d.say) return send(() => post('say', { text: d.say }));
   if (d.add !== undefined) { ui.rule.conditions.push({ measure: 'close_vs_avg', n: 200, op: '>', value: 0 }); return page(); } if (d.drop) { ui.rule.conditions.splice(+d.drop, 1); return page(); }
   if (d.do) { b.disabled = true; await attempt(() => DO[d.do](d.id, b)); if (d.do !== 'stop') await attempt(load); b.disabled = false; }
@@ -96,6 +103,7 @@ document.addEventListener('submit', async (e) => {
   if (f.id === 'hire') { const d = new FormData(f), tools = d.getAll('tools'); return attempt(async () => { await post('hire', { name: d.get('name'), job: d.get('job'), orders: d.get('orders'), tools: tools.filter((t) => t !== 'web_search'), search: tools.includes('web_search') }); toast('Hired. Available from your next message.'); document.activeElement.blur(); await load(); }); }
   if (f.id === 'enter') return attempt(async () => { await post('enter', { code: new FormData(f).get('code').trim() }); document.activeElement.blur(); await load(); go('today'); });
 });
+document.addEventListener('change', (e) => { if (e.target.dataset.watch !== undefined) { ui.watch = e.target.value; page(); } });
 document.addEventListener('input', (e) => { const d = e.target.dataset; if (e.target.id === 'words') return grow(); if (e.target.type === 'range') { const f = st.fields[d.set]; e.target.nextElementSibling.textContent = `${f.unit === '$' ? '$' : ''}${e.target.value}${f.unit === '%' ? '%' : f.unit && f.unit !== '$' ? ` ${f.unit}` : ''}`; } if (d.dig) ui.dig[d.dig] = d.dig === 'coin' ? e.target.value : +e.target.value; if (d.k) { const v = ['measure', 'op'].includes(d.k) ? e.target.value : +e.target.value; if (d.c !== undefined) ui.rule.conditions[+d.c][d.k] = v; else ui.rule[d.k] = v; if (d.k === 'measure') page(); } });
 document.addEventListener('change', async (e) => {
   const t = e.target, d = t.dataset; if (!st?.owner) return; const save = async (f) => { try { await f(); toast('Saved'); } catch (x) { toast(x.message); } t.blur?.(); await attempt(load); };
@@ -106,7 +114,7 @@ $('scroll').addEventListener('scroll', () => { sticky = near(); const y = $('scr
 document.addEventListener('visibilitychange', () => { if (!document.hidden) attempt(async () => { await load(); listen(); }); });
 
 try { ui.wanted = new Set(JSON.parse(localStorage.getItem('asked') ?? '[]')); } catch { /* fine */ }
-watchCharts(); watchHints();
+watchCharts(); watchHints(); roll(light);
 await attempt(async () => {
   const old = (() => { try { return localStorage.getItem('owner-code'); } catch { return null; } })(), given = /^#owner=(.+)$/.exec(location.hash)?.[1] ?? old; if (given) { history.replaceState(null, '', '/'); try { await post('enter', { code: decodeURIComponent(given) }); } catch { /* an old code just means a visitor's view */ } try { localStorage.removeItem('owner-code'); } catch { /* fine */ } }
   const link = /^#([A-Za-z0-9]{1,12})-(\d{1,3})-(\d{1,2})$/.exec(location.hash); if (link) ui.dig = { coin: link[1].toUpperCase(), hold: +link[2], stop: +link[3] }; await load(); go(link ? 'grave' : 'today'); listen();

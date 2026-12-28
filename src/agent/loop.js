@@ -28,9 +28,10 @@ function explain(e) {
 /**
  * Runs until the agent is done. `messages` only ever grows, and is handed back so the conversation can continue.
  * `finish` names the tool that ends the run; without it, the run ends when the model stops calling tools.
+ * `aside` hands over anything the owner said since the last turn, so a running agent can be corrected without starting again.
  * `emit` receives what really happens, as it happens: words, notes on progress, each tool call and each result.
  */
-export async function runAgent({ client, purse, perDay, model, effort = 'medium', system, messages, tools = [], server = [], finish = null, turns = 12, emit = () => {}, signal }) {
+export async function runAgent({ client, purse, perDay, model, effort = 'medium', system, messages, tools = [], server = [], finish = null, turns = 12, emit = () => {}, aside = () => null, signal }) {
   const defs = tools.map(({ name, description, input_schema }) => ({ name, description, input_schema })), byName = new Map(tools.map((t) => [t.name, t])), sources = new Map(), spent = { usd: 0, calls: 0, model }; let text = '', slips = 0;
   for (let turn = 1; ; turn++) {
     if (signal?.aborted) throw new Stopped('Stopped by the owner.', 'stopped'); await purse.check(perDay); let r; const late = turn >= turns;
@@ -48,13 +49,13 @@ export async function runAgent({ client, purse, perDay, model, effort = 'medium'
     }
     text = r.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim(); const calls = r.content.filter((b) => b.type === 'tool_use'); emit({ type: 'turn', text, more: calls.length > 0 });
     if (r.stop_reason === 'pause_turn') continue;
-    if (!calls.length) { if (!finish) return { text, messages, sources, spent }; if (++slips > 2) throw new Stopped('The agent never filed its report.'); messages.push({ role: 'user', content: `File it with ${finish} now.` }); continue; }
+    if (!calls.length) { const said = late ? null : aside(); if (said && !finish) { messages.push({ role: 'user', content: said }); continue; } if (!finish) return { text, messages, sources, spent }; if (++slips > 2) throw new Stopped('The agent never filed its report.'); messages.push({ role: 'user', content: `File it with ${finish} now.` }); continue; }
     let done = null; const out = await Promise.all(calls.map(async (c) => {
       emit({ type: 'tool', id: c.id, tool: c.name, args: c.input }); const t = byName.get(c.name);
       try { if (!t) throw new Error(`There is no tool called ${c.name}`); validate(t.input_schema, c.input); const x = await t.run(c.input, { id: c.id, sources }); if (c.name === finish) done = { value: x }; emit({ type: 'result', id: c.id, data: x }); return { type: 'tool_result', tool_use_id: c.id, content: clip(x?.for_agent ?? x ?? 'done') }; }
       catch (e) { if (['budget', 'cap', 'stopped'].includes(e.code)) throw e; emit({ type: 'result', id: c.id, error: e.message }); return { type: 'tool_result', tool_use_id: c.id, content: `Error: ${e.message}`, is_error: true }; }
     }));
-    const left = turns - turn, hint = finish && left <= 2 ? [{ type: 'text', text: `You have ${Math.max(0, left)} turns left. File what you have with ${finish}.` }] : []; messages.push({ role: 'user', content: [...out, ...hint] });
+    const left = turns - turn, hint = finish && left <= 2 ? [{ type: 'text', text: `You have ${Math.max(0, left)} turns left. File what you have with ${finish}.` }] : []; const said = done ? null : aside(); messages.push({ role: 'user', content: [...out, ...(said ? [{ type: 'text', text: said }] : []), ...hint] });
     if (done) return { value: done.value, text, messages, sources, spent }; if (finish && left < 0) throw new Stopped('The agent ran out of turns before filing its report.');
   }
 }
