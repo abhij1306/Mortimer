@@ -41,6 +41,7 @@ export class Desk {
     if (this.busy) return; const job = this.queue.shift(); if (!job) return; this.busy = { ...job, stop: new AbortController() }; this.tellStatus();
     const before = { n: this.talk.messages.length, seen: this.talk.seen };
     try { await this.ready(job); if (job.shift) await this.review(job); await this.lead(job); } catch (e) {
+      if (job.shift) this.state.last_shift = null; // the alarm may try once more
       this.talk.messages.length = before.n; this.talk.seen = before.seen; // an unfinished exchange can't be continued, so it is taken back out of Mortimer's memory
       for (const x of this.feed.items) if (x.talk === job.talk && x.status === 'working') this.feed.set(x, { status: e.code === 'stopped' ? 'stopped' : 'failed' });
       if (!(e instanceof Stopped) && e.code !== 'budget') console.error(e); this.notice(job, e.code === 'stopped' ? 'Stopped. Nothing was decided.' : `The work stopped before it was finished. ${e.message}`, 'bad');

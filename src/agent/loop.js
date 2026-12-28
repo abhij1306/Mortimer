@@ -16,12 +16,13 @@ export function validate(schema, v, at = 'input') {
   else if ((t === 'number' || t === 'integer') && !Number.isFinite(v)) bad('must be a number'); else if (t === 'string' && typeof v !== 'string') bad('must be text'); else if (t === 'boolean' && typeof v !== 'boolean') bad('must be true or false');
 }
 
+const RETRY = +(process.env.RETRY_MS ?? 3000);
 function explain(e) {
   if (e instanceof Stopped || e.code === 'budget') return e; const m = String(e.message ?? e);
   if (/spend|billing|credit balance|usage limit/i.test(m)) { const back = /regain access on (\d{4}-\d\d-\d\d) at (\d\d:\d\d) UTC/.exec(m); return Object.assign(new Stopped(`The Claude account behind this desk has reached its own spending limit, so nobody here can think${back ? ` until ${back[1]}, ${back[2]} UTC` : ''}. The prices, the tests and the graveyard still work.`, 'cap'), { until: back ? `${back[1]}T${back[2]}:00Z` : null }); }
   if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return new Stopped('Claude refused the connection. Check the Anthropic connector on Fly.io.');
   if (e instanceof Anthropic.RateLimitError) return new Stopped('Claude is at its limit for this account right now. Try again in a few minutes.');
-  console.error('Claude:', m.slice(0, 500)); return new Stopped('Claude could not answer. The reason is in the log.');
+  console.error('Claude:', String(e.stack ?? m).slice(0, 900)); return new Stopped('Claude could not answer. The reason is in the log.');
 }
 
 /**
@@ -33,10 +34,10 @@ export async function runAgent({ client, purse, perDay, model, effort = 'medium'
   const defs = tools.map(({ name, description, input_schema }) => ({ name, description, input_schema })), byName = new Map(tools.map((t) => [t.name, t])), sources = new Map(), spent = { usd: 0, calls: 0, model }; let text = '', slips = 0;
   for (let turn = 1; ; turn++) {
     if (signal?.aborted) throw new Stopped('Stopped by the owner.', 'stopped'); await purse.check(perDay); let r; const late = turn >= turns;
-    try {
+    for (let go = 1; !r; go++) try {
       const s = client.beta.messages.stream({ model, max_tokens: 16_000, system, messages, ...(defs.length || server.length ? { tools: [...server, ...defs] } : {}), ...(late && !finish ? { tool_choice: { type: 'none' } } : {}), output_config: { effort }, thinking: { type: 'adaptive', ...(/haiku/.test(model) ? {} : { display: 'updates' }) }, cache_control: { type: 'ephemeral' }, betas: BETAS, ...(/haiku/.test(model) ? {} : { fallbacks: 'default' }) }, { signal });
       s.on('text', (d) => emit({ type: 'words', delta: d })); r = await s.finalMessage();
-    } catch (e) { if (signal?.aborted) throw new Stopped('Stopped by the owner.', 'stopped'); throw explain(e); }
+    } catch (e) { if (signal?.aborted) throw new Stopped('Stopped by the owner.', 'stopped'); if (go > 1 || e instanceof Anthropic.APIError && !(e instanceof Anthropic.APIConnectionError)) throw explain(e); console.error('Claude, trying once more:', e.message); await new Promise((ok) => setTimeout(ok, RETRY)); } // a line that dropped halfway is asked again; an answer that says no is not
     const usd = priceOf(r.usage, model); spent.usd += usd; spent.calls++; await purse.add(usd); emit({ type: 'spent', usd });
     if (r.stop_reason === 'refusal') throw new Stopped('Claude declined to answer this one.'); if (r.stop_reason === 'max_tokens') throw new Stopped('The answer was cut off for being too long.');
     messages.push({ role: 'assistant', content: r.content });

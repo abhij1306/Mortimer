@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "ask": "node scripts/ask.mjs",
-    "test": "node --test test/*.test.js"
+    "test": "RETRY_MS=1 node --test test/*.test.js"
   },
   "engines": {
     "node": ">=20"

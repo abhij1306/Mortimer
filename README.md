@@ -12,7 +12,7 @@ You talk to Mortimer. It sends a crew of specialists to work, reads their report
 | --- | --- | --- |
 | **Mortimer** | Leads, weighs the crew against each other, answers to you | Sends specialists, proposes calls, changes settings you ask for |
 | Fallout | Market regime | Trend, breadth, what followed the same conditions before |
-| Scar | Technical analysis | Charts, coin rankings, a rule tester on years of real candles |
+| Scar | Technical analysis | Charts, coin rankings, a rule tester on years of real candles, tools it builds itself |
 | Geiger | Bitcoin options | Volatility, skew, eight structures with a known largest loss |
 | Vulture | News and events | Web search, and what similar past events did to the price |
 | Leech | Futures positioning | Funding, open interest, which side is crowded |
@@ -25,6 +25,16 @@ You can switch any specialist off, give it its own orders, or hire a new one by 
 ## Bring it a trade
 
 Anyone can open the page, name a coin, a holding time and a way out, and see every past trade that looked the same on its first day, drawn until it ended: how many lost money, how fast, and which of them were FTX's or Terra's token. "The same" means four plain facts: which side of its 200-day average the coin is on, how far it has fallen from its high, how much it moves in a day, and which side of its own average Bitcoin is on. This runs on prices alone, with no AI, so visitors can't spend the owner's money. The crew uses the same instrument before it argues for a call.
+
+## It builds its own instruments
+
+When the ready-made measures can't say what an agent means, it writes a small function of its own. The Sprite runs that code over every day of every coin since 2017, about 600,000 times, and hands back how its values spread. Then the idea has to survive the same tests as any other. The code, its author and its results are on the page under Strategies.
+
+Code written by an AI that also reads the web is not trusted (`src/forge.js`, `src/bench.js`). It runs with no network, can't start another program, can't write a file, can read only the price table, and is stopped after a minute. It is given one day at a time with nothing after it, so it can't look into the future even by mistake.
+
+## It keeps its own hours
+
+Mortimer sets its own alarm on the Sprite (`src/alarm.js`). The machine sleeps and costs next to nothing until then, wakes itself, holds the shift, and goes back to sleep. Move the shift in Settings, or ask for it in words, and the alarm moves too. A shift that breaks off is tried once more.
 
 ## What the agents decide, and what they can't
 
@@ -63,7 +73,7 @@ The data is downloaded when the desk runs. It is not part of this repository or 
 
 ## Run it
 
-Needs Node 20 and Claude, either through an Anthropic connector on a [Sprite](https://sprites.dev) or `ANTHROPIC_API_KEY`. On a Sprite no key is stored: the connector's gateway adds it. A Pinecone connector gives the desk a memory it can search by meaning, and is optional.
+Needs Linux with Node 24 and Claude, either through an Anthropic connector on a [Sprite](https://sprites.dev) or `ANTHROPIC_API_KEY`. On a Sprite no key is stored: the connector's gateway adds it. Two more kinds of connector are optional: Pinecone gives the desk a memory it can search by meaning, and Exa or Tavily gives Vulture its web search, counted and capped in `src/web.js`. Without a search connector it uses Claude's own.
 
 ```
 npm ci
@@ -82,4 +92,4 @@ npm test
 
 `server.js` serves the workspace and streams what happens. `src/agent/desk.js` holds the one ongoing conversation with Mortimer; each specialist it sends is a fresh agent with its own instruments (`src/agent/crew.js`, `src/agent/loop.js`). The market library runs in its own process (`src/worker.js`) and leaves when it has been quiet for ten minutes. Everything on the page, including the crown that lights up, comes from the real run.
 
-The desk is built on [Sprites](https://sprites.dev): the page wakes when someone opens it, stays awake while the crew is working, and sleeps again after. Claude and Pinecone are reached through Sprites connectors.
+The desk is built on [Sprites](https://sprites.dev): the page wakes when someone opens it, stays awake while the crew is working, and sleeps again after. Claude, Exa, Tavily and Pinecone are reached through Sprites connectors, so the machine holds none of their keys.
