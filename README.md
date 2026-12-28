@@ -39,7 +39,7 @@ Nothing here can place an order. NSE offers its free data for information and le
 
 ## Long memory
 
-With `PINECONE_API_KEY` set, the team keeps what it tested, proposed, refused and learned in a Pinecone index and searches it by meaning before testing an idea again. Only words go there: no prices and nothing about the owner's account. `node scripts/check-memory.js` checks it for real. If the memory can't be reached, the meeting says so.
+On a Sprite with the Pinecone connector (or elsewhere with `PINECONE_API_KEY`), the team keeps what it tested, proposed, refused and learned in a Pinecone index and searches it by meaning before testing an idea again. Only words go there: no prices and nothing about the owner's account. `node scripts/check-memory.js` checks it for real. If the memory can't be reached, the meeting says so.
 
 ## A longer price history
 

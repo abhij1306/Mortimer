@@ -16,6 +16,10 @@ const r2 = (x) => Math.round(x * 100) / 100, tick = (x) => Math.round(x * 20) / 
 export function risksHeld(trades, data, index) {
   return trades.filter((t) => t.status === 'open').map((t) => { const b = data[t.sym], now = b?.at(-1).c ?? t.entry; return { sym: t.sym, qty: t.qty, value: now * t.qty, atStop: Math.max(0, (now - t.stop) * t.qty), beta: b ? together(b, index).beta ?? 1 : 1 }; });
 }
+/** What a win and a loss usually came to in the test, in rupees at this order size. Few trades reach the target, so this says more than the target does. */
+const usual = (t, average, value) => { const extra = t.avg_net_pct - average; return Number.isFinite(t.usual_win_pct) && Number.isFinite(t.usual_loss_pct) ? [r2((value * (t.usual_win_pct - extra)) / 100), r2((value * (extra - t.usual_loss_pct)) / 100)] : [null, null]; };
+/** How often it must win to break even, from those usual results. */
+const winsNeeded = (t, average, rr) => { const [g, l] = usual(t, average, 1e4); return g > 0 && l > 0 ? Math.ceil((100 * l) / (g + l)) : Math.ceil(100 / (1 + rr)); };
 /** Builds a plan or says exactly which limit stops it. `trim` lets Bunker Aunty make it smaller, never bigger. */
 export function makePlan({ sym, test, company, data, index, settings, trades = [], approved = [], trim = 1 }) {
   const no = (why) => ({ ok: false, why }), b = data[sym]; if (!b || !company) return no(`${sym} is not a share this desk has real prices for`);
@@ -36,7 +40,7 @@ export function makePlan({ sym, test, company, data, index, settings, trades = [
   // The test assumed an ordinary order size. Fixed charges bite harder on a small one, so what it earned on average is worked out again.
   const average = test.avg_net_pct + (roundTrip(ORDER) - roundTrip(qty * top)) * 100;
   if (average <= 0) return no(`At ${qty} share${qty === 1 ? '' : 's'} the fixed charges eat the whole average gain of this rule (${r2(average)}% per trade). Too small to be worth it`);
-  return { ok: true, sym, name: company.name, sector: company.sector, kind: 'Swing, buy shares', priced_on: c.date, last_close: entry, buy_up_to: top, stop, target, hold_days: test.rule.hold_days, qty, value: r2(qty * top), max_loss: r2(loss), max_loss_pct: r2((loss / account) * 100), gain_at_target: r2(gain), reward_to_risk: r2(rr), wins_needed_pct: Math.ceil(100 / (1 + rr)), gap_loss: r2(qty * top * gap), average_past_result_pct: r2(average), limited_by: caps[0][0], beta: r2(beta), moves_with: alike.map((p) => p.sym), crash_loss_all: r2(crashSoFar + qty * top * beta * LIMITS.crash), risk_all: r2(risked + loss), grade: test.grade, chart: c };
+  return { ok: true, sym, name: company.name, sector: company.sector, kind: 'Swing, buy shares', priced_on: c.date, last_close: entry, buy_up_to: top, stop, target, hold_days: test.rule.hold_days, qty, value: r2(qty * top), max_loss: r2(loss), max_loss_pct: r2((loss / account) * 100), gain_at_target: r2(gain), reward_to_risk: r2(rr), wins_needed_pct: winsNeeded(test, average, rr), usual_gain: usual(test, average, qty * top)[0], usual_loss: usual(test, average, qty * top)[1], gap_loss: r2(qty * top * gap), average_past_result_pct: r2(average), limited_by: caps[0][0], beta: r2(beta), moves_with: alike.map((p) => p.sym), crash_loss_all: r2(crashSoFar + qty * top * beta * LIMITS.crash), risk_all: r2(risked + loss), grade: test.grade, chart: c };
 }
 /** What a real closed trade made, from the prices the owner typed in. */
 export function settle(t) { const cost = charges('buy', t.qty * t.entry) + charges('sell', t.qty * t.exit), pnl = r2((t.exit - t.entry) * t.qty - cost); return { ...t, status: 'closed', costs: r2(cost), pnl, r: r2(pnl / Math.max(1, (t.entry - t.stop0) * t.qty)) }; }

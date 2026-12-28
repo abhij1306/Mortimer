@@ -5,7 +5,7 @@ export const PEOPLE = {
 /** Specialists who can't report yet. They stay quiet until they have real data, and the page says what they need. */
 export const WAITING = [
   { id: 'options', name: 'Strike Raider', job: 'Index and stock options', needs: 'Real option prices, open interest and volatility, live and for the past. Neither your machine nor NSE’s free server has them. Fyers does, through its own login.' },
-  { id: 'intraday', name: 'Nitro Raju', job: 'Intraday trades', needs: 'Your machine has 5 years of 5-minute prices to test ideas on. What is still missing is live prices during the day.' },
+  { id: 'intraday', name: 'Nitro Raju', job: 'Intraday trades', needs: 'He tested 60 rules on five years of your 5-minute prices, on the 150 busiest shares of each month: breakouts, dips and trend days, buying and short selling. After charges none made enough to trade: 58 lost money, and the best made 0.03% a trade. He will suggest nothing until one passes. Reacting during the day would also need live prices.' },
 ];
 const HOUSE = `You are part of a small trading team in India. Before the market opens, specialists report to the lead trader, who puts a few trade plans in front of the owner. The owner approves, rejects or guides, and places any order themselves with real money, so a wrong claim costs a real person. Doing nothing is a good answer when nothing is good enough. Never invent a price, a date, a news item or a result.`;
 export const ROLES = {

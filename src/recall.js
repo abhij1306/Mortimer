@@ -1,11 +1,13 @@
 // The team's long memory, in Pinecone: ideas they tested, trades they argued about, lessons they learned. Searched by meaning.
 // Words only. No prices, no account details, no holdings.
+import { discover } from './connectors.js';
 const API = 'https://api.pinecone.io', VERSION = '2025-10', MODEL = 'llama-text-embed-v2', DIM = 1024;
 /** `base` is api.pinecone.io with a key, or a Sprites connector's address, where no key is needed here. */
 export class Recall {
   constructor({ key = null, base = API, index = 'dalal-wasteland', space = 'desk', get = fetch } = {}) { Object.assign(this, { key, base: base.replace(/\/$/, ''), index, space, get, host: null }); }
-  async send(url, body, method = 'POST') {
+  async send(url, body, method = 'POST', again = false) {
     const res = await this.get(url, { method, headers: { 'content-type': 'application/json', 'x-pinecone-api-version': VERSION, ...(this.key ? { 'api-key': this.key } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20_000) });
+    if (res.status === 502 && !again) { await new Promise((r) => setTimeout(r, 3000)); return this.send(url, body, method, true); }
     if (res.status === 404 && method === 'GET') return null; if (!res.ok) throw new Error(`Pinecone answered ${res.status}: ${(await res.text()).slice(0, 160)}`); return res.json();
   }
   /** Finds the index, or makes one of the free kind, and waits until it is ready. */
@@ -21,6 +23,8 @@ export class Recall {
   async save(items) { if (!items.length) return; const host = await this.open(), v = await this.embed(items.map((x) => x.text), 'passage'); await this.send(`${host}/vectors/upsert`, { namespace: this.space, vectors: items.map((x, i) => ({ id: x.id, values: v[i], metadata: { text: x.text.slice(0, 1500), kind: x.kind, on: x.on } })) }); }
   async find(question, k = 6) { const host = await this.open(), [vector] = await this.embed([question], 'query'); const r = await this.send(`${host}/query`, { namespace: this.space, vector, topK: k, includeMetadata: true }); return (r.matches ?? []).filter((m) => m.score > 0.2).map((m) => ({ ...m.metadata, closeness: Math.round(m.score * 100) / 100 })); }
 }
+/** On a Sprite, through its Pinecone connector, with no key here. Elsewhere, with PINECONE_API_KEY. Otherwise there is no long memory. */
+export async function openRecall(more = {}) { const base = (await discover()).pinecone; return base ? new Recall({ base, ...more }) : process.env.PINECONE_API_KEY ? new Recall({ key: process.env.PINECONE_API_KEY, ...more }) : null; }
 /** What a meeting leaves behind, in words. */
 export function memories(r) {
   const on = r.date, tests = r.tests.map((t) => ({ id: `${on}-${t.id}`, kind: 'idea tested', on, text: `Idea: ${t.idea} Rule: ${t.rule.conditions.map((c) => `${c.measure}(${c.n}) ${c.op} ${c.value}`).join(', ')}, stop ${t.rule.stop_pct}%, held up to ${t.rule.hold_days} days. Verdict: ${t.grade}. ${t.why}` }));
