@@ -1,9 +1,17 @@
-// Dr. Fallout's instruments: measurements on real prices, and an honest way to test an idea on past ones.
+// The desk's instruments: measurements on real market data, and an honest way to test an idea on the past.
+// A bar is one day of one coin: d date, c close, v dollars traded, m whether it was among the most traded that day;
+// o h l candle, t share of volume bought at market; f funding %, oi open interest, ls and big longs per short; mv, ad, nf, ex from the blockchain.
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, round = (x, n = 2) => (Number.isFinite(x) ? Math.round(x * 10 ** n) / 10 ** n : null);
 export const sd = (a) => { const m = mean(a); return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / Math.max(1, a.length - 1)); };
 
 /** What one order costs, as a share of its size: 0.4%, a usual fee for small accounts at large exchanges, and 0.1% for the price moving as you buy. Taxes are not counted. */
 export const FEE = 0.004, SLIP = 0.001, roundTrip = 2 * (FEE + SLIP);
+
+/** Mean of a value over the last n days, if at least `need` of the days have it. */
+const avg = (b, i, n, f, need = 0.8) => { if (i < n - 1) return NaN; let s = 0, k = 0; for (let j = i - n + 1; j <= i; j++) { const x = f(b[j]); if (x != null) { s += x; k++; } } return k >= n * need && k ? s / k : NaN; };
+/** Where today's value stands among its own last n days, 0 lowest to 100 highest. */
+const place = (b, i, n, f) => { if (i < n - 1) return NaN; const now = f(b, i); if (!Number.isFinite(now)) return NaN; let under = 0, k = 0; for (let j = i - n + 1; j < i; j++) { const x = f(b, j); if (Number.isFinite(x)) { k++; if (x < now) under++; } } return k >= n * 0.7 ? (100 * under) / k : NaN; };
+const width = (b, i) => { if (i < 19) return NaN; let s = 0, q = 0; for (let k = i - 19; k <= i; k++) { s += b[k].c; q += b[k].c ** 2; } const m = s / 20; return Math.sqrt(Math.max(0, q / 20 - m * m)) / m; };
 
 /** What a condition may measure. Each uses only prices up to that day's close. */
 export const MEASURES = {
@@ -13,20 +21,35 @@ export const MEASURES = {
   rsi: ['n-day RSI, 0 to 100', (b, i, n) => { if (i < n) return NaN; let u = 0, d = 0; for (let k = i - n + 1; k <= i; k++) { const x = b[k].c - b[k - 1].c; if (x > 0) u += x; else d -= x; } return u + d ? (100 * u) / (u + d) : 50; }],
   volume_ratio: ["the day's dollars traded divided by its average over the n days before", (b, i, n) => { if (i < n) return NaN; let s = 0; for (let k = i - n; k < i; k++) s += b[k].v; return b[i].v / (s / n); }],
   daily_swing: ['typical daily move up or down over n days, %', (b, i, n) => { if (i < n) return NaN; let s = 0; for (let k = i - n + 1; k <= i; k++) s += Math.abs(b[k].c / b[k - 1].c - 1); return (s / n) * 100; }],
-  btc_vs_avg: ["Bitcoin's distance in % from its own n-day average", null],
+  band_squeeze: ['how narrow the 20-day price band is against its own last n days, 0 narrowest to 100 widest', (b, i, n) => place(b, i, n, width)],
+  vs_prior_high: ['close, % above the highest price of the n days before (above 0 is a breakout)', (b, i, n) => { if (i < n) return NaN; let m = 0; for (let k = i - n; k < i; k++) m = Math.max(m, b[k].h ?? b[k].c); return (b[i].c / m - 1) * 100; }],
+  vs_prior_low: ['close, % above the lowest price of the n days before (below 0 is a breakdown)', (b, i, n) => { if (i < n) return NaN; let m = Infinity; for (let k = i - n; k < i; k++) m = Math.min(m, b[k].l ?? b[k].c); return (b[i].c / m - 1) * 100; }],
+  range_place: ['where the close sits in the n-day high-low range, 0 bottom to 100 top', (b, i, n) => { if (i < n - 1) return NaN; let h = 0, l = Infinity; for (let k = i - n + 1; k <= i; k++) { h = Math.max(h, b[k].h ?? b[k].c); l = Math.min(l, b[k].l ?? b[k].c); } return h > l ? (100 * (b[i].c - l)) / (h - l) : 50; }],
+  true_range: ['average daily high-low range over n days, % of price', (b, i, n) => { if (i < n - 1) return NaN; let s = 0; for (let k = i - n + 1; k <= i; k++) { if (!b[k].h) return NaN; s += b[k].h / b[k].l - 1; } return (s / n) * 100; }],
+  trend_gap: ['n-day average, % above the average four times as long (crossing 0 is a trend change)', (b, i, n) => { if (i < 4 * n - 1) return NaN; let f = 0, w = 0; for (let k = i - 4 * n + 1; k <= i; k++) { w += b[k].c; if (k > i - n) f += b[k].c; } return (f / n / (w / (4 * n)) - 1) * 100; }],
+  market_buying: ['share of volume bought at market over n days, % (50 is even)', (b, i, n) => avg(b, i, n, (x) => x.t) * 100],
+  funding: ['average daily funding rate that longs paid shorts on futures over n days, % a day', (b, i, n) => avg(b, i, n, (x) => x.f, 0.6)],
+  open_interest: ['% change in futures open interest over n days (largest coins only)', (b, i, n) => (i < n || !b[i].oi || !b[i - n].oi ? NaN : (b[i].oi / b[i - n].oi - 1) * 100)],
+  crowd_longs: ['how many accounts are long against its own last n days, 0 fewest to 100 most (largest coins only)', (b, i, n) => place(b, i, n, (q, k) => q[k].ls)],
+  whale_longs: ['how long the biggest futures traders are against their own last n days, 0 to 100 (largest coins only)', (b, i, n) => place(b, i, n, (q, k) => q[k].big)],
+  holder_profit: ['market value divided by what holders paid, on that day; n is ignored (under 1 means the average holder is losing)', (b, i) => b[i].mv ?? NaN],
+  holder_profit_place: ['the same, against its own last n days, 0 lowest to 100 highest', (b, i, n) => place(b, i, n, (q, k) => q[k].mv)],
+  address_growth: ['active addresses, last 7 days against the 7 days that ended n days ago, %', (b, i, n) => { const x = avg(b, i, 7, (q) => q.ad), y = i >= n ? avg(b, i - n, 7, (q) => q.ad) : NaN; return y ? (x / y - 1) * 100 : NaN; }],
+  exchange_coins: ['% change over n days in coins sitting on exchanges, leaving out days that jump over 3% because those are exchanges moving their own wallets (Bitcoin and Ether only)', (b, i, n) => { if (i < n || !b[i].ex) return NaN; let s = 0; for (let k = i - n + 1; k <= i; k++) { if (!b[k].ex || !b[k - 1].ex) return NaN; const x = b[k].ex / b[k - 1].ex - 1; if (Math.abs(x) <= 0.03) s += x; } return s * 100; }],
   return_rank: ['rank of its n-day change among the most traded coins that day, 0 worst to 100 best', null],
 };
 const OPS = { '>': (a, b) => a > b, '<': (a, b) => a < b };
 export function readRule(rule) {
   const c = rule?.conditions; if (!Array.isArray(c) || !c.length || c.length > 5) throw new Error('A rule needs 1 to 5 conditions');
-  const conditions = c.map((x) => { const n = Math.round(+x.n); if (!MEASURES[x.measure]) throw new Error(`I can't measure "${x.measure}". I can measure: ${Object.keys(MEASURES).join(', ')}`); if (!OPS[x.op]) throw new Error('op is ">" or "<"'); if (!(n >= 1 && n <= 365)) throw new Error('n is 1 to 365 days'); if (!Number.isFinite(+x.value)) throw new Error('value must be a number'); return { measure: x.measure, n, op: x.op, value: +x.value }; });
+  const conditions = c.map((x) => { const n = Math.round(+x.n); if (!MEASURES[x.measure]) throw new Error(`I can't measure "${x.measure}". I can measure: ${Object.keys(MEASURES).join(', ')}`); if (!OPS[x.op]) throw new Error('op is ">" or "<"'); if (!(n >= 1 && n <= 1460)) throw new Error('n is 1 to 1460 days'); if (!Number.isFinite(+x.value)) throw new Error('value must be a number'); return { measure: x.measure, n, op: x.op, value: +x.value, ...(x.of === 'BTC' ? { of: 'BTC' } : {}) }; });
   const stop_pct = +rule.stop_pct, target_pct = +rule.target_pct, hold_days = Math.round(+rule.hold_days);
   if (!(stop_pct >= 3 && stop_pct <= 50)) throw new Error('stop_pct is 3 to 50'); if (!(target_pct >= stop_pct && target_pct <= 500)) throw new Error('target_pct is at least stop_pct, and at most 500'); if (!(hold_days >= 2 && hold_days <= 250)) throw new Error('hold_days is 2 to 250');
   return { conditions, stop_pct, target_pct, hold_days };
 }
 /** Values for each day, for every coin. Ranks compare coins on the same date. */
-function series(data, { measure, n }) {
-  const out = {}; if (measure === 'btc_vs_avg') { const btc = data.BTC, on = {}; btc?.forEach((x, i) => { on[x.d] = MEASURES.close_vs_avg[1](btc, i, n); }); for (const [s, b] of Object.entries(data)) out[s] = b.map((x) => on[x.d] ?? NaN); return out; } const base = MEASURES[measure === 'return_rank' ? 'return' : measure][1];
+function series(data, { measure, n, of }) {
+  const out = {}, base = MEASURES[measure === 'return_rank' ? 'return' : measure][1];
+  if (of === 'BTC') { const on = {}; data.BTC?.forEach((x, i) => { on[x.d] = base(data.BTC, i, n); }); for (const [s, b] of Object.entries(data)) out[s] = b.map((x) => on[x.d] ?? NaN); return out; }
   for (const [s, b] of Object.entries(data)) out[s] = b.map((_, i) => base(b, i, n));
   if (measure !== 'return_rank') return out;
   const days = {}; for (const [s, b] of Object.entries(data)) b.forEach((x, i) => { if (x.m !== false && Number.isFinite(out[s][i])) (days[x.d] ??= []).push([out[s][i], s, i]); });
@@ -35,15 +58,21 @@ function series(data, { measure, n }) {
   return out;
 }
 /**
- * One trade, net of costs in %. Prices are daily closes at 00:00 UTC, so it buys at the close where the rule was met and looks once a day:
- * the first close at or under the stop, at or over the target, or after `hold_days` ends it, at that close. A crash can end far below the stop.
+ * One trade, net of costs in %. It buys at the close where the rule was met. From the next day the stop and target work on the day's real low and high.
+ * If a day touches both, the stop is taken to have come first. If a day opens beyond the stop, it sells at that worse opening price.
+ * Days without a candle are judged on their close alone.
  */
 export function trade(b, i, { stop_pct, target_pct, hold_days }, lastDay = null, cost = roundTrip) {
   // A coin that vanished still counts: it is sold at its last price. Dropping it would hide the failures.
   if (i + hold_days >= b.length) { if (!lastDay || b.at(-1).d >= lastDay || i + 1 >= b.length) return null; hold_days = b.length - 1 - i; }
-  const e = b[i].c, stop = e * (1 - stop_pct / 100), goal = e * (1 + target_pct / 100), end = (k, how) => ({ out: k, net: (b[k].c / e - 1 - cost) * 100, how });
-  for (let k = i + 1; k <= i + hold_days; k++) { if (b[k].c <= stop) return end(k, 'stop'); if (b[k].c >= goal) return end(k, 'target'); }
-  return end(i + hold_days, 'time');
+  const e = b[i].c, stop = e * (1 - stop_pct / 100), goal = e * (1 + target_pct / 100), end = (k, how, at) => ({ out: k, net: (at / e - 1 - cost) * 100, how });
+  for (let k = i + 1; k <= i + hold_days; k++) { const x = exit(b[k], stop, goal); if (x) return end(k, ...x); }
+  return end(i + hold_days, 'time', b[i + hold_days].c);
+}
+/** How a day ends a trade, if it does: ['stop' or 'target', price]. */
+export function exit(x, stop, goal) {
+  if (!x.h) return x.c <= stop ? ['stop', x.c] : x.c >= goal ? ['target', x.c] : null;
+  if (x.l <= stop) return ['stop', Math.min(stop, x.o)]; if (x.h >= goal) return ['target', goal]; return null;
 }
 const tail = (t) => { const x = 1 / (1 + 0.2316419 * Math.abs(t)), p = 0.3989423 * Math.exp((-t * t) / 2) * x * (0.3193815 + x * (-0.3565638 + x * (1.781478 + x * (-1.821256 + x * 1.330274)))); return t > 0 ? p : 1 - p; };
 
@@ -54,22 +83,25 @@ const tail = (t) => { const x = 1 / (1 + 0.2316419 * Math.abs(t)), p = 0.3989423
 export function testRule(data, given, tries = 1) {
   const rule = readRule(given), vals = rule.conditions.map((c) => series(data, c)), trades = [], base = {}, now = [];
   const lastDay = Object.values(data).reduce((a, b) => (b.at(-1).d > a ? b.at(-1).d : a), ''), hit = (s, i) => data[s][i].m !== false && rule.conditions.every((c, k) => { const v = vals[k][s][i]; return Number.isFinite(v) && OPS[c.op](v, c.value); });
-  const warm = Math.max(...rule.conditions.map((c) => c.n));
-  for (const [s, b] of Object.entries(data)) {
-    for (let i = warm; i < b.length - 1; i++) { if (b[i].m === false) continue; const t = trade(b, i, rule, lastDay); if (t) for (const k of [b[i].d, b[i].d.slice(0, 7)]) (base[k] ??= []).push(t.net); }
+  const warm = Math.max(...rule.conditions.map((c) => c.n)), fits = Object.keys(data).filter((s) => vals.every((v) => v[s].some(Number.isFinite))), few = fits.length < 10, own = {};
+  // A rule that only some coins can meet (futures or blockchain data) is compared with buying those coins, not the whole market.
+  for (const s of fits) {
+    const b = data[s], can = (i) => vals.every((v) => Number.isFinite(v[s][i]));
+    for (let i = warm; i < b.length - 1; i++) { if (b[i].m === false || !can(i)) continue; const t = trade(b, i, rule, lastDay); if (t) (own[`${s}${b[i].d.slice(0, 4)}`] ??= []).push(t.net); if (t) for (const k of [b[i].d, b[i].d.slice(0, 7)]) (base[k] ??= []).push(t.net); }
     for (let i = warm; i < b.length - 1; i++) if (hit(s, i)) { const t = trade(b, i, rule, lastDay); if (!t) break; trades.push({ s, d: b[i].d, ...t }); i = t.out; }
     if (b.at(-1).d === lastDay && hit(s, b.length - 1)) now.push(s);
   }
   // Ordinary buying means any of the coins bought the same day. Comparing with the whole month would credit a rule that buys after falls for the market's own bounce.
-  const avgOf = {}, ordinary = (d) => (avgOf[d] ??= mean(base[d]?.length >= 10 ? base[d] : base[d.slice(0, 7)]));
-  const usable = trades.filter((t) => base[t.d.slice(0, 7)]), out = { rule, coins: Object.keys(data).length, trades: usable.length, tries, matches_now: now };
+  // With few coins, it means the same coin bought on any day of the same year.
+  const avgOf = {}, ordinary = (t) => { const d = t.d, k = few ? `${t.s}${d.slice(0, 4)}` : d; return (avgOf[k] ??= mean(few ? own[k] : base[d]?.length >= 10 ? base[d] : base[d.slice(0, 7)])); };
+  const usable = trades.filter((t) => base[t.d.slice(0, 7)]), out = { rule, coins: fits.length, compared_with: few ? 'the same coins bought on any day of the same year' : 'the same coins bought on the same days', trades: usable.length, tries, matches_now: now };
   if (usable.length < 5) return { ...out, grade: 'too few', why: `Only ${usable.length} past trades. That proves nothing.` };
   usable.sort((a, b) => (a.d < b.d ? -1 : 1)); const months = {}, span = Math.max(1, Math.ceil(rule.hold_days / 30)); // trades held over the same weeks count as one piece of evidence
-  for (const t of usable) { t.edge = t.net - ordinary(t.d); const m = Math.floor((+t.d.slice(0, 4) * 12 + +t.d.slice(5, 7) - 1) / span); months[m] = (months[m] ?? 0) + t.edge; }
+  for (const t of usable) { t.edge = t.net - ordinary(t); const m = Math.floor((+t.d.slice(0, 4) * 12 + +t.d.slice(5, 7) - 1) / span); months[m] = (months[m] ?? 0) + t.edge; }
   const net = usable.map((t) => t.net), edge = usable.map((t) => t.edge), dates = Object.values(data).flatMap((b) => [b[0]?.d, b.at(-1)?.d]).filter(Boolean).sort(), mid = usable[Math.floor(usable.length / 2)].d;
   const early = edge.filter((_, i) => usable[i].d < mid), late = edge.filter((_, i) => usable[i].d >= mid), nm = new Set(usable.map((x) => x.d.slice(0, 7))).size, blocks = Object.keys(months).length, wins = net.filter((x) => x > 0), losses = net.filter((x) => x <= 0);
   const t = edge.reduce((a, b) => a + b, 0) / Math.sqrt(Object.values(months).reduce((a, x) => a + x * x, 0) || 1), chance = Math.min(1, tail(t) * tries), avg = mean(net), e = mean(edge), h1 = early.length ? mean(early) : 0, h2 = mean(late);
-  const [grade, why] = avg <= 0 || e <= 0 ? ['against', avg <= 0 ? 'It lost money after costs.' : 'It did worse than buying any of these coins on the same days.']
+  const [grade, why] = avg <= 0 || e <= 0 ? ['against', avg <= 0 ? 'It lost money after costs.' : 'It did worse than ordinary buying of these coins.']
     : usable.length >= 60 && nm >= 18 && blocks >= 12 && avg >= 0.8 && chance < 0.025 && h1 > 0 && h2 > 0 ? ['strong', 'It beat ordinary buying in both halves, and luck is an unlikely explanation.']
     : usable.length >= 30 && nm >= 10 && blocks >= 8 && avg >= 0.4 && chance < 0.2 && h1 > 0 && h2 > 0 ? ['some', 'It beat ordinary buying in both halves, but luck could still explain part of it.']
     : ['weak', usable.length < 30 || nm < 10 ? 'Too few trades or months to trust.' : h1 <= 0 || h2 <= 0 ? 'It only worked in one half of the period.' : avg < 0.4 ? 'It beat ordinary buying, but what is left after costs is too thin to rely on.' : 'Luck explains it well enough.'];

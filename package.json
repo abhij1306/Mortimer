@@ -1,11 +1,11 @@
 {
   "name": "tiltedsouls",
-  "version": "2.0.0",
-  "description": "A daily meeting about large cryptocurrencies, held by AI agents who report, argue and answer to you.",
+  "version": "3.0.0",
+  "description": "Sarpanch Zero, an AI agent that runs a crypto trading desk: specialists study, argue and are overruled, and one human decides.",
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "meeting": "node scripts/meeting.js",
+    "ask": "node scripts/ask.mjs",
     "test": "node --test test/*.test.js"
   },
   "engines": {

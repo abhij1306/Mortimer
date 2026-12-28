@@ -22,6 +22,7 @@ export class CoinMetrics {
   async all(path) { const rows = []; for (let u = `${API}/${path}`; u; ) { const r = await this.call(u); rows.push(...r.data); u = r.next_page_url; } return rows; }
   async ids() { return (await this.all('catalog-v2/asset-metrics?metrics=PriceUSD&page_size=10000')).map((x) => x.asset).filter((id) => !isCopy(id)).sort(); }
   names(ids) { return this.all(`reference-data/assets?assets=${ids.join(',')}&page_size=1000`); }
+  chain(ids, metrics, from) { return this.all(`timeseries/asset-metrics?assets=${ids.join(',')}&metrics=${metrics.join(',')}&frequency=1d&page_size=10000&paging_from=start&start_time=${from}`); }
   prices(ids, from) { return this.all(`timeseries/asset-metrics?assets=${ids.join(',')}&metrics=PriceUSD,volume_reported_spot_usd_1d&frequency=1d&page_size=10000&paging_from=start&start_time=${from}`); }
 }
 const chunks = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));

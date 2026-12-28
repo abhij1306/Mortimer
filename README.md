@@ -1,56 +1,75 @@
 # Dalal Wasteland
 
-Sarpanch Zero is an AI agent that runs a trading team after the end of the world. Every day the team studies real cryptocurrency prices and real news, argues about them, and puts forward at most three coins to buy, or none. A human owner approves, rejects or guides. The team then follows every call on real closing prices and learns from how it went.
+Sarpanch Zero runs a crypto trading desk after the end of the world. It is an AI agent you talk to. It sends a crew of specialists to work, reads their reports against each other, and brings you the few trades that survive. You approve, reject or change how it works.
 
-**This is not financial advice.** Nothing here can place an order, and it has no exchange account.
+**This is not financial advice.** Nothing here can place an order, and it has no exchange account. Every call is followed on real prices afterwards and scored, approved or not.
 
-| Agent | Job |
-| --- | --- |
-| Sarpanch Zero | Leads. Decides what to ask, what to propose and what to drop |
-| Radiation Rani | The whole market |
-| Dr. Fallout | Invents rules, then tries to disprove them on past prices |
-| Radio Static | News, with a link for every item |
-| Bunker Aunty | Argues against each plan. Can shrink or refuse it, never enlarge it |
-| Munim-9000 | Writes lessons, each tied to the result or guidance it came from |
+| Agent | Job | Instruments |
+| --- | --- | --- |
+| **Sarpanch Zero** | Leads, weighs the crew against each other, answers to you | Sends specialists, proposes calls, changes settings you ask for |
+| Fallout | Market regime | Trend, breadth, what followed the same conditions before |
+| Scar | Technical analysis | Charts, coin rankings, a rule tester on years of real candles |
+| Geiger | Bitcoin options | Volatility, skew, eight structures with a known largest loss |
+| Vulture | News and events | Web search, and what similar past events did to the price |
+| Leech | Futures positioning | Funding, open interest, which side is crowded |
+| Gravedigger | On-chain activity | Holder profit, active addresses, coins moving to exchanges |
+| Warden | Risk for the whole book | Argues against every call. Can shrink or refuse it, never enlarge it |
+| Coroner | Results and lessons | Examines calls that ended |
+
+You can switch any specialist off, give it its own orders, or hire a new one by describing it.
 
 ## What the agents decide, and what they can't
 
-An AI model chooses every question, test and proposal. If it can't be reached, there is no meeting and nothing is filled in for it.
+Claude chooses every question, test and proposal, and decides who works on what. Nothing is scripted. If it can't be reached, the work stops and says so.
 
-Code does the rest: prices, tests, size, worst loss, reward to risk, and the limits in `src/plan.js`. No plan without a test. No news without a link the search returned. No odds far above what the rule achieved. No lesson without its source.
+Code does the rest, and no agent can talk its way past it:
+
+- **Limits** (`src/settings.js`, `src/risk.js`): risk per call, across the book, in one coin, in options, and in a 25% fall of Bitcoin. A change that adds risk waits for the owner's own click, even when Sarpanch Zero was asked to make it.
+- **Evidence**: no call without a tested rule, a priced option position, or a page the news search really returned. No odds far above what the test achieved.
+- **Arithmetic**: every price, size, stop, break-even and loss is computed from market data. The agents never write a number onto a call.
+- **Money** (`src/agent/money.js`): each AI request is priced from the tokens it used. There is a limit for the day and one for good.
 
 ## How a rule is tested
 
-- Daily closing prices since 2017, on each day's 40 most traded coins as they were on that day, so coins that later collapsed are included.
-- Stablecoins, wrapped coins and copies of other coins are left out.
-- A trade ends at the first close past its stop or target, however far past, or at its time limit. Both sides pay a 0.4% fee and 0.1% slippage.
-- The result is compared with buying any of the same coins on the same day. Both halves of the period have to hold up, and every extra test that day raises the bar.
+- Daily candles since 2017, on each day's 40 most traded coins as they were on that day, so coins that later collapsed are included. Stablecoins, wrapped coins and copies are left out.
+- Stops and targets are checked inside the day. If both were touched, the stop counts. A gap fills at the open. Each trade pays 1% in fees and slippage.
+- The result is compared with ordinary buying of the same coins, both halves of the period have to hold up, and every rule tried in the last 90 days raises the bar for the next one.
 
-Known weakness: stops are checked once a day, so a real order could have ended a trade earlier or at a different price.
+The desk starts with 20 well-known rules. Most of them fail, and the page shows that.
 
-## Prices
+## What to be careful about
 
-[Coin Metrics](https://coinmetrics.io) community data, used under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): shown with credit, for non-commercial use. Averages, tests and plans are worked out here from those prices. The data is downloaded when the desk runs and is not part of this repository or its MIT licence.
+- Option premiums are estimates worked out from published volatility, with trading costs added. They are not quotes. The volatility record starts in June 2023, so no option test here can prove much.
+- Futures funding arrives in monthly files, so it can be weeks old. Every figure carries its date.
+- Prices are daily. This desk is not for trading within the day.
+
+## Data
+
+| Source | Used for | Licence |
+| --- | --- | --- |
+| [Coin Metrics](https://coinmetrics.io) community data | Prices, volume, blockchain activity | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) |
+| [Binance Vision](https://data.binance.vision) | Candles, funding, open interest, older option volatility | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| [Derivasys](https://derivasys.com) | Bitcoin option volatility | Research Artifact Licence, shown as credited excerpts |
+
+The data is downloaded when the desk runs. It is not part of this repository or its MIT licence. The fonts in `public/fonts` are under the SIL Open Font License.
 
 ## Run it
 
-Needs Node 20.
+Needs Node 20 and Claude, either through an Anthropic connector on a [Sprite](https://sprites.dev) or `ANTHROPIC_API_KEY`. On a Sprite no key is stored: the connector's gateway adds it. A Pinecone connector gives the desk a memory it can search by meaning, and is optional.
 
 ```
 npm ci
-npm test
-npm run meeting   # real prices, news and model, through a signed-in Claude Code
-npm start         # the page, on port 8080
+node scripts/build-market.mjs data     # once; downloads the market library
+node server.js                         # http://localhost:8080
 ```
 
-Anyone who can open the page can read the meeting, the results and the lessons, and test a rule of their own. That uses no AI and is limited per day. Only the owner can answer a plan, give guidance or start a meeting, using the code in `data/owner-code` (or `OWNER_CODE`). The owner's guidance, and lessons drawn from it, are never sent to visitors.
+The owner's code is written to `data/owner-code` on the first start. Without it, a visitor can watch the shared shifts and test a rule on past prices, but can't give orders or cause any AI use.
 
-## On a Fly.io Sprite
+```
+node scripts/ask.mjs "Are Bitcoin options too dear today?"
+npm test
+```
 
-These Sprites connectors are used, so no key is ever on the Sprite:
+## How it fits together
 
-- **Gemini**, or **Anthropic**, is the agents' mind. Calls per meeting are capped, and priced calls stop at `DAY_LIMIT_USD` a day.
-- **Tavily** or **Exa** is the news search. Without it the news report says it can't search, and no coin can be proposed.
-- **Pinecone** is the long memory: what the team tested, proposed, refused and learned, searched by meaning before an idea is tested again. Only words go there. `node scripts/check-memory.js` checks it for real.
-
-A Sprite automation runs `node scripts/morning.js` once a day. It wakes the Sprite, holds the meeting and lets it sleep again.
+`server.js` serves the workspace and streams what happens. `src/agent/desk.js` holds the one ongoing conversation with Sarpanch Zero; each specialist it sends is a fresh agent with its own instruments (`src/agent/crew.js`, `src/agent/loop.js`). The market library runs in its own process (`src/worker.js`) and leaves when it has been quiet for ten minutes. Everything on the page, including the crown that lights up, comes from the real run.

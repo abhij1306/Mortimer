@@ -25,10 +25,3 @@ export class Recall {
 }
 /** On a Sprite, through its Pinecone connector, with no key here. Elsewhere, with PINECONE_API_KEY. Otherwise there is no long memory. */
 export async function openRecall(more = {}) { const base = (await discover()).pinecone; return base ? new Recall({ base, ...more }) : process.env.PINECONE_API_KEY ? new Recall({ key: process.env.PINECONE_API_KEY, ...more }) : null; }
-/** What a meeting leaves behind, in words. */
-export function memories(r) {
-  const on = r.date, tests = r.tests.map((t) => ({ id: `${on}-${t.id}`, kind: 'idea tested', on, text: `Idea: ${t.idea} Rule: ${t.rule.conditions.map((c) => `${c.measure}(${c.n}) ${c.op} ${c.value}`).join(', ')}, stop ${t.rule.stop_pct}%, held up to ${t.rule.hold_days} days. Verdict: ${t.grade}. ${t.why}` }));
-  const plans = r.plans.map((p) => ({ id: `${on}-${p.id}`, kind: 'trade proposed', on, text: `Proposed ${p.name} (${p.sym}). Why: ${p.why} Wrong if: ${p.wrong_if} The risk manager said: ${p.objection}` })), no = r.refused.map((x, i) => ({ id: `${on}-no${i}`, kind: 'trade refused', on, text: `Refused ${x.sym}, by ${x.by}. ${x.why}` }));
-  const words = (x) => ({ ...x, text: x.text.replace(/\$\s?[\d,.]+\d/g, 'a price') });
-  return [...tests, ...plans, ...no, { id: `${on}-sum`, kind: 'meeting', on, text: r.reports.market?.report ? `Market that day: ${r.reports.market.view}. ${r.plans.length} trades proposed.` : `${r.plans.length} trades proposed.` }].map(words);
-}

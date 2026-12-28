@@ -1,91 +1,100 @@
-import { hem, parade, portrait, skyline } from './people.js';
-import { PEOPLE } from './team.js';
-import { connect } from './link.js';
-const $ = (id) => document.getElementById(id), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const usd = (x) => { const n = Math.abs(Number(x)), small = n > 0 && n < 1; return `$${small ? String(+n.toPrecision(4)).includes('e') ? n.toFixed(10).replace(/0+$/, '') : +n.toPrecision(4) : n.toLocaleString('en-US', { maximumFractionDigits: n >= 1000 ? 0 : 2 })}`; }, signed = (x, unit = '%') => `<span class="${x >= 0 ? 'up' : 'down'}">${x >= 0 ? '+' : '−'}${unit === '%' ? `${Math.abs(x)}%` : usd(x)}</span>`;
-const date = (d) => (/^\d{4}-\d\d-\d\d$/.test(d ?? '') ? new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'date not given'), today = () => new Date().toISOString().slice(0, 10), host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'source'; } }, link = (u, t) => (/^https?:\/\//.test(u ?? '') ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>` : esc(t));
-const GRADE = { strong: 'Strong proof', some: 'Some proof', weak: 'Weak proof', against: 'Failed', 'too few': 'Too few cases' };
-let desk = null, tab = 'today', open = null, link_ = null, answer = '', busy = false, tried = null;
-let timer; const toast = (t) => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(timer); timer = setTimeout(() => $('toast').classList.remove('on'), 4500); };
-const tagOf = (g) => `<span class="tag2 ${g === 'too few' ? 'few' : esc(g)}">${GRADE[g] ?? esc(g)}</span>`, fact = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`, who = (w, extra = '') => `<div class="who">${portrait(w, 58)}<div><h3>${PEOPLE[w].name}</h3><span class="small">${PEOPLE[w].job}${extra}</span></div></div>`;
-const side = (c, a, b) => (c.op === '>' ? a : b), MEASURE = { close_vs_avg: (c) => `price ${side(c, 'more than', 'less than')} ${c.value}% from its ${c.n}-day average (above is plus)`, return: (c) => `${c.n}-day change ${side(c, 'above', 'below')} ${c.value}%`, from_high: (c) => `${side(c, 'within', 'more than')} ${Math.abs(c.value)}% ${side(c, 'of', 'below')} its ${c.n}-day high`, rsi: (c) => `${c.n}-day RSI ${side(c, 'above', 'below')} ${c.value}`, volume_ratio: (c) => `dollars traded ${side(c, 'above', 'below')} ${c.value} times the ${c.n}-day average`, daily_swing: (c) => `typical daily move ${side(c, 'above', 'below')} ${c.value}%`, return_rank: (c) => `${c.n}-day change ranked ${side(c, 'above', 'below')} ${c.value} out of 100`, btc_vs_avg: (c) => `Bitcoin ${side(c, 'more than', 'less than')} ${c.value}% from its own ${c.n}-day average (above is plus)` };
-const ruleText = (r) => `${r.conditions.map((c) => MEASURE[c.measure](c)).join('; ')}. Stop ${r.stop_pct}%, target ${r.target_pct}%, at most ${r.hold_days} days.`;
-const newsList = (n) => [...(n?.events ?? []), ...(n?.items ?? [])].map((x) => `<li>${esc(x.what)} <span class="small">${date(x.date)}, ${link(x.url, host(x.url))}</span></li>`).join('');
-const result = (t) => (t.avg_net_pct === undefined ? `<p>${esc(t.why)}</p>` : `<p>${esc(t.why)} ${t.trades.toLocaleString('en-US')} past trades, ${date(t.from)} to ${date(t.to)}: <b>${t.won_pct}% made money</b>, and the average result after costs was ${signed(t.avg_net_pct)}. Buying any of the same coins on the same days made ${signed(t.ordinary_pct)}.</p>`), test = (t) => `<p><b>${esc(t.idea)}</b> ${tagOf(t.grade)}</p><p class="small">${esc(ruleText(t.rule))}</p>${result(t)}`;
+// The workspace. It holds one copy of the desk's state, keeps it current while the crew works, and turns clicks into requests.
+import { candles, line, watchCharts } from './charts.js';
+import { $, clock, day, esc, post, price } from './dom.js';
+import { wake } from './eye.js';
+import { callCard, describe, evidence, item } from './feed.js';
+import { blank, calls, settings, side, strategies } from './views.js';
 
-/** The coin's real closing prices with the plan's three lines. */
-function picture(p) {
-  const c = p.line ?? [], lo = Math.min(p.stop, ...c), hi = Math.max(p.last_close * 1.1, ...c), y = (v) => 128 - ((v - lo) / (hi - lo)) * 112, x = (i) => 4 + (i / Math.max(1, c.length - 1)) * 292, far = p.target > hi, rule = (v, t, k) => `<path d="M4 ${y(v)}H300" stroke="${k}" stroke-width="2" stroke-dasharray="6 4"/><text x="304" y="${y(v) + 4}" fill="${k}">${t}</text>`;
-  return `<svg class="ladder" viewBox="0 0 360 140" role="img" aria-label="Closing prices of the last ${c.length} days, with the stop at ${usd(p.stop)}"><g font-size="13" font-weight="700">${rule(p.stop, 'Stop', '#a8210c')}${far ? `<text x="4" y="13" fill="#1c6b1f">Target ${usd(p.target)} is above this picture</text>` : rule(p.target, 'Target', '#1c6b1f')}<polyline fill="none" stroke="#1d1208" stroke-width="2.5" stroke-linejoin="round" points="${c.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}"/><circle cx="296" cy="${y(p.last_close)}" r="6" fill="#ffc21a" stroke="#1d1208" stroke-width="2.5"/></g></svg>`;
+let st = null, view = 'talk', source = null, seeing = null, sticky = true; const open = new Set(), ui = { rule: blank(), result: null }, bars = new Map(), eye = wake($('eye')), BLADES = ['regime', 'technical', 'options', 'news', 'positioning', 'onchain', 'risk', 'review'];
+const VIEWS = [['talk', 'Desk'], ['book', 'Book'], ['calls', 'Calls'], ['strategies', 'Strategies'], ['settings', 'Settings']], SUGGEST = [['Run today’s shift', null], ['What would ruin me fastest right now?'], ['Are Bitcoin options too dear today?'], ['Find me one calm coin, or tell me there is none']];
+const toast = (t) => { const x = $('toast'); x.textContent = t; x.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => x.classList.remove('on'), 5000); };
+const attempt = async (f) => { try { return await f(); } catch (e) { toast(e.message); } };
+
+// ---- live ----
+function listen() {
+  if (source || document.hidden) return; source = new EventSource('/api/live'); let lost = 0;
+  source.onmessage = (e) => { lost = 0; const m = JSON.parse(e.data); if (m.closed) { source.close(); source = null; return; } if (m.status) { st.status = m.status; chrome(); } if (m.item) { put(m.item); crew(); } if (m.delta) { const x = st.items.find((q) => q.id === m.id); if (x) { x.text = (x.text ?? '') + m.delta; draw(x); } } if (m.gone) { st.items = st.items.filter((x) => x.id !== m.gone); $(`i-${m.gone}`)?.remove(); } if (m.refresh) later(); };
+  source.onerror = () => { source?.close(); source = null; if (++lost < 6 && st.status.busy) setTimeout(() => load().then(listen).catch(() => {}), 3000); };
 }
-const STATUS = (t) => (t.status === 'waiting' ? 'Its entry price will be the first close after the meeting.' : t.status === 'missed' ? `Never started. ${esc(t.why_missed)}` : t.status === 'open' ? `Running since ${date(t.opened)} from ${usd(t.entry)}. Now ${usd(t.now ?? t.entry)}, ${signed(t.now_pct ?? 0)}.` : `Ended on ${date(t.closed)} at ${usd(t.exit)}, ${t.how === 'stop' ? 'at the stop' : t.how === 'target' ? 'at the target' : 'because time was up'}.`);
-function planHtml(p) {
-  const t = desk.state.trades.find((x) => x.id === p.id), form = open === p.id;
-  return `<article class="plan"><div class="top"><h3>${esc(p.name)} <span class="small">${esc(p.sym)}</span></h3>${tagOf(p.grade)}</div><p class="small">Last close ${usd(p.last_close)}, ${date(p.priced_on)}. The line shows its last ${p.line?.length ?? 0} days.</p>${picture(p)}
-  <dl class="facts">${fact('Buy up to', usd(p.buy_up_to))}${fact('Stop', usd(p.stop))}${fact('Target', usd(p.target))}${fact('Size', usd(p.value))}${fact('Loss at the stop', usd(p.max_loss))}${fact('Gain at the target', usd(p.gain_at_target))}${p.usual_gain ? fact('Usual past win', usd(p.usual_gain)) + fact('Usual past loss', usd(p.usual_loss)) : ''}${fact('Time limit', `${p.hold_days} days`)}${fact('Sarpanch Zero’s odds', `${p.odds}% <span class="small">needs ${p.wins_needed_pct}%</span>`)}</dl>
-  <p><b>Why:</b> ${esc(p.why)}</p><p><b>What would prove it wrong:</b> ${esc(p.wrong_if)}</p>
-  <div class="say">${portrait('risk', 52)}<div class="bubble">${p.shrunk ? '<b>I made this smaller.</b> ' : ''}${esc(p.objection)}</div></div>
-  <p class="small" style="margin-top:10px">Prices are looked at once a day, so a crash can end far below the stop. A repeat of this coin’s worst day of the year would cost about ${usd(p.bad_day_loss)}.${p.used.length ? ` Shaped by ${p.used.map(esc).join(', ')}.` : ''}</p>
-  <details><summary>The proof and the news</summary><div>${test(p.test)}<ul>${newsList(p.news) || '<li>No recent news was found on this coin.</li>'}</ul></div></details>
-  ${!desk.owner ? `<p class="small" style="margin-top:12px">${t?.answer ? `The owner ${t.answer} this call.` : 'Waiting for the owner’s answer.'}</p>` : t?.answer ? `<p class="warn" style="margin-top:12px">You ${esc(t.answer)} this. ${t.status === 'waiting' ? `<button data-do="undo" data-id="${esc(p.id)}">Undo</button>` : ''}</p>` : form ? `<label style="margin-top:12px">Why not? The team learns from this (optional)<textarea id="note"></textarea></label><div class="pick"><button data-reject="${esc(p.id)}" class="yes">Reject it</button><button data-close>Cancel</button></div>` : `<div class="pick"><button class="yes" data-do="approve" data-id="${esc(p.id)}">Approve</button><button data-form="${esc(p.id)}">Reject</button></div>`}</article>`;
+let soon; const later = () => { clearTimeout(soon); soon = setTimeout(() => load().catch(() => {}), 500); };
+async function load() { const next = await post('view'); st = next; render(); }
+function put(x) { const i = st.items.findIndex((q) => q.id === x.id); if (i < 0) st.items.push(x); else st.items[i] = x; draw(x); }
+
+// ---- conversation ----
+const near = () => { const s = $('scroll'); return s.scrollHeight - s.scrollTop - s.clientHeight < 140; };
+function draw(x) {
+  let el = $(`i-${x.id}`); const html = item(x, st, open.has(x.id)); if (!html) { el?.remove(); return; } if (x.kind === 'zero' && x.status === 'done' && !x.text && !x.steps?.length) { el?.remove(); return; }
+  if (!el) { el = document.createElement('article'); el.id = `i-${x.id}`; $('feed').append(el); } el.className = `it k-${x.kind} s-${x.status ?? 'done'} ${x.tone ? `t-${x.tone}` : ''} ${x.kind === 'call' ? 'call' : ''}`; const stay = view === 'talk' && sticky;
+  if (el.html !== html) { const typed = el.querySelector('input[data-why]')?.value; el.html = html; el.innerHTML = html; if (typed) el.querySelector('input[data-why]').value = typed; plots(el); } if (stay) $('scroll').scrollTop = $('scroll').scrollHeight;
 }
-function reportHtml(k, r) {
-  if (!r) return ''; if (r.failed) return `<div class="report quiet">${hem(k)}<div class="in">${who(k)}<p>No report today: ${esc(r.failed)}</p></div></div>`; const m = desk.meeting;
-  const more = k === 'market' ? `<p class="small"><b>Leading:</b> ${r.leaders.map(esc).join(', ')}. <b>Lagging:</b> ${r.laggards.map(esc).join(', ')}.</p>` : k === 'research' ? `<details><summary>All ${m.tests.length} tests, including the failures</summary><div><p class="small">Tested on ${esc(m.about)}.</p>${m.tests.map((t) => `<div class="row">${test(t)}</div>`).join('')}</div></details>` : `<details><summary>${r.items.length + r.events.length} items with links</summary><div><ul>${newsList(r)}</ul>${r.dropped ? `<p class="small">${r.dropped} more were thrown away because their link didn’t match the search.</p>` : ''}</div></details>`;
-  return `<div class="report">${hem(k)}<div class="in">${who(k, k === 'market' ? `. View: ${esc(r.view)}` : '')}<p>${esc(r.report)}</p>${more}</div></div>`;
+/** Price charts arrive after the card, because the market library may need a few seconds to wake. */
+async function getBars(c) { const k = `${c} ${st.as_of}`; if (!bars.has(k)) bars.set(k, post('candles', { coin: c }).catch((e) => { bars.delete(k); throw e; })); return bars.get(k); }
+function plots(root) {
+  for (const el of root.querySelectorAll('[data-plot]')) { const c = st.calls.find((q) => q.id === el.dataset.plot); if (!c || c.kind === 'option' || el.done) continue; el.done = true; getBars(c.coin).then((b) => { const near = [[c.stop, `Out ${price(c.stop)}`, 'stop'], [c.entry ?? c.price, `${c.entry ? 'Entry' : 'Price at the call'} ${price(c.entry ?? c.price)}`, '']], top = Math.max(...b.bars.slice(-90).map((q) => q[2])); el.innerHTML = candles(b.bars, { h: 210, levels: c.target < top * 1.25 ? [[c.target, `Target ${price(c.target)}`, 'goal'], ...near] : near, label: `${b.name}, daily candles, last 90 days${c.target < top * 1.25 ? '' : `. The target, ${price(c.target)}, is above this picture`}` }); }).catch((e) => { el.textContent = e.message; }); }
+  for (const el of root.querySelectorAll('[data-candles]')) if (!el.done) { el.done = true; getBars(el.dataset.candles).then((b) => { el.innerHTML = candles(b.bars, { h: 210, label: `${b.name}, daily candles, last 90 days` }); }).catch((e) => { el.textContent = e.message; }); }
 }
-const CHOICES = [['return_rank', 'Change ranked against the other coins (0 to 100)', 90, 90], ['from_high', '% below its highest close', 90, -3], ['return', '% change', 30, 20], ['close_vs_avg', '% above its average', 50, 0], ['rsi', 'RSI (0 to 100)', 14, 30], ['volume_ratio', 'Dollars traded against the average', 20, 3], ['daily_swing', 'Typical daily move, %', 30, 3], ['btc_vs_avg', 'Bitcoin, % above its own average', 200, 0]];
-let rule = { conditions: [{ measure: 'return_rank', n: 30, op: '>', value: 90 }], stop_pct: 20, target_pct: 100, hold_days: 30 };
-const cond = (c, i) => `<fieldset><legend>${i ? 'And' : 'Buy when'}</legend><label>What to measure<select id="m${i}">${CHOICES.map(([v, t]) => `<option value="${v}" ${v === c.measure ? 'selected' : ''}>${t}</option>`).join('')}</select></label><div class="three"><label>Over days<input id="n${i}" inputmode="numeric" value="${c.n}"></label><label>Is<select id="o${i}"><option value="&gt;" ${c.op === '>' ? 'selected' : ''}>above</option><option value="&lt;" ${c.op === '<' ? 'selected' : ''}>below</option></select></label><label>Number<input id="v${i}" value="${c.value}"></label></div></fieldset>`;
-const readForm = () => ({ conditions: rule.conditions.map((_, i) => ({ measure: $(`m${i}`).value, n: +$(`n${i}`).value, op: $(`o${i}`).value, value: +$(`v${i}`).value })), stop_pct: +$('stop').value, target_pct: +$('target').value, hold_days: +$('hold').value });
-const PANELS = {
-  today() {
-    const m = desk.meeting, l = desk.live; if (l) return `<h2>The meeting is on</h2><p>${esc(l.stage)}</p><ul>${l.lines.slice(-14).map((x) => `<li><b>${PEOPLE[x.who]?.name ?? ''}</b> ${esc(x.text)}</li>`).join('')}</ul>`;
-    if (!m) return '<h2>No meeting yet</h2><p>The team hasn’t met yet. Their first report will appear here.</p>';
-    return `<h2>Meeting of ${date(m.date)}</h2>${m.date !== today() ? '<p class="warn">This is not today’s meeting.</p>' : ''}<div class="say">${portrait('trader', 74)}<div class="bubble">${esc(m.summary)}</div></div>
-    ${m.plans.length ? `<h2>${m.plans.length} call${m.plans.length === 1 ? '' : 's'} ${desk.owner ? 'for you to decide' : 'put to the owner'}</h2>${m.plans.map(planHtml).join('')}` : ''}
-    ${m.open_calls.length ? `<h2>Calls still running</h2><ul>${m.open_calls.map((x) => `<li><b>${esc(desk.state.trades.find((y) => y.id === x.id)?.name ?? x.id)}: ${esc(x.view)}.</b> ${esc(x.why)}</li>`).join('')}</ul>` : ''}
-    ${m.refused.length || m.passed.length ? `<details ${m.plans.length ? '' : 'open'}><summary>What they turned down (${m.refused.length + m.passed.length})</summary><div><ul>${m.refused.map((x) => `<li><b>${esc(x.sym)}</b>, stopped by ${x.by === 'limits' ? 'the fixed limits' : esc(x.by)}: ${esc(x.why)}</li>`).join('')}${m.passed.map((x) => `<li><b>${esc(x.symbol)}</b>: ${esc(x.why)}</li>`).join('')}</ul></div></details>` : ''}
-    <h2>The reports</h2>${['market', 'research', 'news'].map((k) => reportHtml(k, m.reports[k])).join('')}
-    ${desk.owner && desk.mind ? `<h2>Ask the team</h2><label>A question about this meeting<textarea id="q"></textarea></label><button data-ask ${busy ? 'disabled' : ''}>${busy ? 'Thinking…' : 'Ask Sarpanch Zero'}</button>${answer ? `<div class="say" style="margin-top:12px">${portrait('trader', 58)}<div class="bubble answer">${esc(answer)}</div></div>` : ''}` : ''}`;
-  },
-  calls() {
-    const r = desk.record, row = (t) => `<div class="row"><div class="top"><h3>${esc(t.name)}</h3>${t.status === 'closed' ? signed(t.result_pct) : ''}</div><p>${STATUS(t)}</p><p class="small">Called on ${date(t.made_on)} with odds of ${t.odds}%. The owner ${t.answer ? esc(t.answer) + ' it' : 'gave no answer'}.</p></div>`, some = (f) => desk.state.trades.filter(f).reverse().map(row).join('');
-    const score = (x) => (x.closed ? `<dl class="facts">${fact('Ended', x.closed)}${fact('Made money', x.won)}${fact('Average result', signed(x.average_result_pct))}${fact('Odds they gave', `${x.average_odds_given}%`)}${fact('Really won', `${Math.round((x.won / x.closed) * 100)}%`)}</dl>` : '<p>None has ended yet.</p>');
-    return `<h2>How the calls turned out</h2><p>Every call is followed on real closing prices, starting with the first close after the meeting, minus costs. Nothing is bought.</p><h3>Approved by the owner</h3>${score(r.approved)}<h3>Rejected or not answered</h3>${score(r.not_approved)}${r.approved.closed + r.not_approved.closed < 30 ? '<p class="small">Fewer than 30 ended calls says little about skill.</p>' : ''}
-    <h2>Running</h2>${some((t) => ['waiting', 'open'].includes(t.status)) || '<p>No call is running.</p>'}<h2>Ended</h2>${some((t) => ['closed', 'missed'].includes(t.status)) || '<p>None yet.</p>'}`;
-  },
-  test() {
-    return `<h2>Test your own rule</h2><div class="say">${portrait('research', 58)}<div class="bubble">Think you can beat the wasteland? Give me a rule. I’ll run it on real prices since 2017, with costs, including the coins that died.</div></div><form id="try" style="margin-top:14px">${rule.conditions.map(cond).join('')}<div class="pick" style="margin:0 0 12px">${rule.conditions.length < 3 ? '<button type="button" data-more>Add a condition</button>' : ''}${rule.conditions.length > 1 ? '<button type="button" data-less>Remove the last</button>' : ''}</div><fieldset><legend>Sell when</legend><div class="three"><label>Down %<input id="stop" value="${rule.stop_pct}"></label><label>Up %<input id="target" value="${rule.target_pct}"></label><label>Days pass<input id="hold" value="${rule.hold_days}"></label></div></fieldset><button class="big" ${busy ? 'disabled' : ''}>${busy ? 'Testing on real prices…' : 'Test it'}</button></form>
-    ${tried ? `<article class="plan"><div class="top"><h3>The verdict</h3>${tagOf(tried.grade)}</div><p class="small">${esc(ruleText(tried.rule))}</p>${result(tried)}${tried.usual_win_pct ? `<dl class="facts">${fact('Usual win', signed(tried.usual_win_pct))}${fact('Usual loss', signed(tried.usual_loss_pct))}${fact('Worst trade', signed(tried.worst_pct))}${fact('Chance it’s luck', `${tried.luck_pct}%`)}</dl>` : ''}<p>${tried.matches_now.length ? `Coins that meet it now: ${tried.matches_now.map(esc).join(', ')}.` : 'No coin meets it now.'}</p><p class="small">Try many rules and one will look good by luck. The team’s tests count that against them. This one doesn’t.</p></article>` : ''}`;
-  },
-  learning() {
-    const s = desk.state, src = (id) => { const t = s.trades.find((x) => x.id === id), g = s.guidance.find((x) => x.id === id); return t ? `the ${t.name} call` : g ? `your guidance: “${g.text}”` : id; }, used = (id) => (desk.meeting?.used?.includes(id) ? ' <b>It shaped the latest meeting.</b>' : '');
-    return `<h2>Lessons</h2>${s.lessons.filter((l) => !l.off).map((l) => `<div class="row"><p><b>${esc(l.id)}.</b> ${esc(l.text)}</p><p class="small">From ${l.from.map((x) => esc(src(x))).join(' and ')}. How sure: ${esc(l.sure)}.${used(l.id)}</p>${desk.owner ? `<button data-do="forget" data-id="${esc(l.id)}">Remove</button>` : ''}</div>`).join('') || '<p>None yet. Munim-9000 writes lessons only from calls that ended and from the owner’s words.</p>'}
-    ${desk.owner ? `<h2>Your guidance</h2>${s.guidance.filter((g) => !g.off).map((g) => `<div class="row"><p><b>${esc(g.id)}.</b> ${esc(g.text)}</p><p class="small">${g.learned ? 'The team has read it.' : 'The team will read it at the next meeting.'}${used(g.id)} Visitors can’t see it.</p><button data-do="forget" data-id="${esc(g.id)}">Remove</button></div>`).join('') || '<p>None yet.</p>'}<label>Tell the team something<textarea id="general"></textarea></label><button data-guide>Save guidance</button>` : ''}`;
-  },
-  rules() {
-    const s = desk.state.settings;
-    return `<h2>Limits nobody on the team can change</h2><ul><li>No call without a test on real past prices. A failed test means no call.</li><li>One call may lose at most ${s.perTrade * 100}% of the account at its stop, and less when the proof is weaker.</li><li>At most 10% of the account in one coin, and 40% in coins altogether.</li><li>All stops together may lose at most 3%.</li><li>If Bitcoin falls 25%, all calls together may lose at most about 8%.</li><li>At most 3 calls a meeting and 6 running.</li><li>No borrowing, and no betting on a fall.</li></ul>
-    <h2>How big the calls are</h2><p>Sizes are worked out for an example account of ${usd(s.capital)}. It is only a yardstick: no money is held or traded.</p>${desk.owner ? `<h2>Most one call may lose</h2><div class="choices">${[[0.005, 'Half a percent'], [0.01, 'One percent'], [0.02, 'Two percent']].map(([v, t]) => `<button data-risk="${v}" aria-pressed="${s.perTrade === v}">${t}</button>`).join('')}</div><h2>Owner</h2><p>You are signed in on this browser.</p><button data-out>Sign out</button>` : `<h2>Owner</h2><label>Owner’s code<input id="code" type="password" autocomplete="off"></label><button data-in>Sign in</button>`}`;
-  },
+
+// ---- frame ----
+const working = () => st.items.filter((x) => x.status === 'working' && (x.kind === 'run' || x.kind === 'zero'));
+function crew() {
+  const w = working(), by = Object.fromEntries(w.filter((x) => x.kind === 'run').map((x) => [x.who, x])), zero = w.some((x) => x.kind === 'zero');
+  $('crew').innerHTML = st.crew.map((c) => { const x = by[c.id], on = c.id === 'zero' ? zero || st.status.busy : !!x, s = x?.steps?.findLast((q) => q.state === 'working'); return `<li class="${on ? 'on' : ''} ${c.off ? 'off' : ''}" title="${esc(c.does)}"><i class="lamp"></i><b>${esc(c.name)}</b><span>${c.off ? 'Switched off' : x ? esc(s ? describe(s, st) : 'Working') : esc(c.job)}</span></li>`; }).join('');
+  const own = Object.keys(by).filter((k) => !BLADES.includes(k)).length; eye.set({ seg: BLADES.map((k, i) => (by[k] ? 1 : i === 7 && own ? 0.6 : 0)), open: st.status.busy ? 1 : 0, heat: st.status.busy ? 1 : 0, big: empty() ? 1 : 0 });
+}
+const empty = () => !st.items.length;
+function chrome() {
+  const due = st.calls.filter((c) => c.answer === null && c.status === 'waiting').length, tab = ([k, t]) => `<button data-go="${k}" class="${view === k ? 'on' : ''}" ${view === k ? 'aria-current="page"' : ''}>${t}${k === 'calls' && due ? `<em>${due}</em>` : ''}</button>`;
+  $('nav').innerHTML = VIEWS.filter((v) => v[0] !== 'book').map(tab).join(''); $('tabs').innerHTML = VIEWS.map(tab).join(''); $('desk').dataset.view = view; $('desk').classList.toggle('empty', empty()); $('desk').classList.toggle('busy', st.status.busy);
+  $('say').innerHTML = empty() ? `<h1>The humans left.<br>The market didn’t.</h1><p>I am Sarpanch Zero. I keep a crew that reads charts, options, news, futures and blockchains, and I bring you what survives their arguments. You decide.</p>` : `<b>Sarpanch Zero</b><span>${st.status.busy ? (st.status.shift ? 'Holding the daily shift' : 'At work') : st.as_of ? `Idle. Knows prices up to ${day(st.as_of)}` : 'Idle'}</span>`;
+  $('foot').innerHTML = st.owner ? `<p>AI today $${st.spend.day.toFixed(2)} of $${st.settings.day_budget}</p>` : '<p>You are watching someone else’s desk. Look all you like. You can test a rule. You can’t give orders.</p>';
+  const box = $('ask'), was = $('words')?.value ?? '', focus = document.activeElement?.id === 'words';
+  const html = st.owner ? `${empty() || (!st.status.busy && st.items.length < 3) ? `<div class="suggest">${SUGGEST.map(([t, v], i) => `<button type="button" ${i === 0 ? 'data-shift' : `data-say="${esc(t)}"`}>${esc(t)}</button>`).join('')}</div>` : ''}<div class="box"><textarea id="words" rows="1" maxlength="4000" placeholder="${st.ready ? 'Speak.' : 'There is no Claude connector on this machine yet.'}" aria-label="Message Sarpanch Zero" ${st.ready ? '' : 'disabled'}></textarea>${st.status.busy ? '<button type="button" class="stop" data-do="stop">Stop</button>' : ''}<button class="send">Send</button></div>` : '<p class="watching">Only the owner gives orders here. <button type="button" class="plain" data-go="strategies">Test a rule on real prices</button></p>';
+  if (box.html !== html) { box.html = html; box.innerHTML = html; if ($('words')) { $('words').value = was; if (focus) $('words').focus(); grow(); } } crew();
+}
+const grow = () => { const t = $('words'); if (!t) return; t.style.height = 'auto'; t.style.height = `${Math.min(180, t.scrollHeight)}px`; };
+function pane() {
+  const el = $('side'); if (!seeing) { el.innerHTML = side(st); return; } let html = '', title = '';
+  if (seeing.call) { const c = st.calls.find((q) => q.id === seeing.call); if (!c) { seeing = null; return pane(); } title = c.title; html = `<article class="call">${callCard(c, st, { full: true })}</article>`; } else { const x = st.items.find((q) => q.id === seeing.item), s = x?.steps?.find((q) => q.id === seeing.step); if (!s) { seeing = null; return pane(); } title = describe(s, st); html = `<p class="mono">${esc(x.name ?? 'Sarpanch Zero')}, ${clock(x.at)}</p>${evidence(s, st)}`; }
+  const full = `<button class="plain back" data-close>Back to the book</button><h2>${esc(title)}</h2>${html}`; if (el.html !== full || !el.querySelector('.back')) { el.html = full; el.innerHTML = full; plots(el); }
+}
+function page() { const f = { calls: () => calls(st), strategies: () => strategies(st, ui), settings: () => settings(st, ui), book: () => side(st) }[view]; const el = $('page'); if (!f) { el.innerHTML = ''; el.html = ''; return; } const h = f(); if (el.html === h) return; if (el.contains(document.activeElement) && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName) && view !== 'strategies') { el.stale = true; return; } el.html = h; el.innerHTML = h; plots(el); }
+function render() { chrome(); const ids = new Set(st.items.map((x) => `i-${x.id}`)); for (const el of [...$('feed').children]) if (!ids.has(el.id)) el.remove(); for (const x of st.items) draw(x); pane(); page(); }
+function go(v) { view = v; seeing = null; $('desk').classList.remove('peek'); chrome(); page(); pane(); $('scroll').scrollTop = v === 'talk' ? $('scroll').scrollHeight : 0; sticky = true; }
+const see = (x) => { seeing = x; pane(); $('side').scrollTop = 0; $('desk').classList.add('peek'); };
+
+// ---- clicks ----
+const send = async (f) => { sticky = true; if (view !== 'talk') go('talk'); listen(); await attempt(f); if (!source) listen(); };
+const DO = {
+  approve: (id) => post('answer', { id, answer: 'approved' }), reject: (id, el) => post('answer', { id, answer: 'rejected', note: el.parentElement.querySelector('input')?.value }), undo: (id) => post('answer', { id, answer: null }),
+  confirm: (id) => post('confirm', { id, yes: true }), decline: (id) => post('confirm', { id, yes: false }), forget: (id) => post('forget', { id }), fire: (id) => post('fire', { id }), stop: () => post('stop'), leave: () => post('leave'),
 };
-function draw() {
-  if (!desk) return; const m = desk.meeting;
-  $('tabs').innerHTML = [['today', 'Today'], ['calls', 'Results'], ['test', 'Test a rule'], ['learning', 'Lessons'], ['rules', 'Limits']].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${t}</button>`).join('');
-  $('badge').textContent = m ? `SIGNAL OK. REAL CLOSING PRICES OF ${date(m.as_of).toUpperCase()}` : 'Real prices. Real news. No meeting yet.'; $('go').innerHTML = desk.owner && desk.mind ? `<button class="big" data-meet ${desk.live ? 'disabled' : ''}>${desk.live ? 'The team is meeting…' : 'Hold a meeting now'}</button>` : ''; $('panel').innerHTML = PANELS[tab]();
-}
-const val = (id) => $(id)?.value ?? '', guard = async (f, done) => { if (busy) return; busy = true; try { await f(); open = null; busy = false; draw(); if (done) toast(done); } catch (e) { busy = false; toast(e.message); } };
-document.addEventListener('submit', async (ev) => { ev.preventDefault(); if (busy) return; rule = readForm(); busy = true; tried = null; draw(); try { tried = await link_.tryRule(rule); } catch (e) { toast(e.message); } busy = false; draw(); document.querySelector('#panel .plan')?.scrollIntoView({ block: 'nearest' }); });
-document.addEventListener('click', async (ev) => {
-  const b = ev.target.closest('button'); if (!b) return; const d = b.dataset;
-  if (d.tab) { tab = d.tab; open = null; draw(); $('panel').focus({ preventScroll: true }); } else if (d.form) { open = d.form; draw(); $('note')?.focus(); } else if ('close' in d) { open = null; draw(); }
-  else if ('more' in d) { rule = readForm(); rule.conditions.push({ measure: 'close_vs_avg', n: 200, op: '>', value: 0 }); draw(); } else if ('less' in d) { rule = readForm(); rule.conditions.pop(); draw(); }
-  else if (d.do) guard(() => link_.act(d.do, { id: d.id }), d.do === 'approve' ? 'Approved. The next close will be its entry price.' : 'Done.'); else if (d.reject) { const note = val('note'); guard(() => link_.act('reject', { id: d.reject, note }), 'Rejected. The team will read why.'); }
-  else if ('guide' in d) { const note = val('general'); guard(() => link_.act('guide', { note }), 'Saved. The team reads it before the next meeting.'); } else if (d.risk) guard(() => link_.act('settings', { perTrade: +d.risk }));
-  else if ('in' in d) { const c = val('code'); guard(() => link_.signIn(c), 'Welcome back.'); } else if ('out' in d) guard(() => link_.signOut()); else if ('meet' in d) guard(() => link_.meet());
-  else if ('ask' in d) { const q = val('q').trim(); if (!q) return toast('Please write a question first'); busy = true; answer = ''; draw(); try { answer = await link_.ask(q); } catch (e) { toast(e.message); } busy = false; draw(); if ($('q')) $('q').value = q; }
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.go) return go(d.go); if (d.close !== undefined) { seeing = null; $('desk').classList.remove('peek'); return pane(); } if (d.see) { const [i, s] = d.see.split('/'); return see({ item: i, step: s }); } if (d.call) return see({ call: d.call });
+  if (d.open) { open.has(d.open) ? open.delete(d.open) : open.add(d.open); const was = sticky; sticky = false; draw(st.items.find((x) => x.id === d.open)); sticky = was && !open.has(d.open); return; }
+  if (d.shift !== undefined) return send(() => post('shift')); if (d.say) return send(() => post('say', { text: d.say }));
+  if (d.add !== undefined) { ui.rule.conditions.push({ measure: 'close_vs_avg', n: 200, op: '>', value: 0 }); return page(); } if (d.drop) { ui.rule.conditions.splice(+d.drop, 1); return page(); }
+  if (d.do) { b.disabled = true; await attempt(() => DO[d.do](d.id, b)); if (d.do !== 'stop') await attempt(load); b.disabled = false; }
 });
-const typing = () => ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName);
-$('skyline').innerHTML = skyline(); $('parade').innerHTML = parade(); $('panel').innerHTML = '<p>Opening the desk…</p>';
-try { link_ = await connect({ onDesk: (x) => { desk = x; if (!typing()) draw(); }, onProblem: toast }); draw(); } catch (e) { $('panel').innerHTML = `<h2>The desk is closed</h2><p>${esc(e.message)}</p>`; }
+document.addEventListener('submit', async (e) => {
+  e.preventDefault(); const f = e.target;
+  if (f.id === 'ask') { const t = $('words')?.value.trim(); if (!t) return; $('words').value = ''; grow(); return send(() => post('say', { text: t })); }
+  if (f.id === 'tester') { Object.assign(ui, { testing: true, fault: null, result: null }); page(); try { ui.result = await post('test', { rule: ui.rule }); } catch (x) { ui.fault = x.message; } ui.testing = false; return page(); }
+  if (f.id === 'hire') { const d = new FormData(f), tools = d.getAll('tools'); return attempt(async () => { await post('hire', { name: d.get('name'), job: d.get('job'), orders: d.get('orders'), tools: tools.filter((t) => t !== 'web_search'), search: tools.includes('web_search') }); toast('Hired. Available from your next message.'); document.activeElement.blur(); await load(); }); }
+  if (f.id === 'enter') return attempt(async () => { await post('enter', { code: new FormData(f).get('code').trim() }); document.activeElement.blur(); await load(); go('talk'); });
+});
+document.addEventListener('input', (e) => { const d = e.target.dataset; if (e.target.id === 'words') return grow(); if (e.target.type === 'range') { const f = st.fields[d.set]; e.target.nextElementSibling.textContent = `${f.unit === '$' ? '$' : ''}${e.target.value}${f.unit === '%' ? '%' : f.unit && f.unit !== '$' ? ` ${f.unit}` : ''}`; } if (d.k) { const v = ['measure', 'op'].includes(d.k) ? e.target.value : +e.target.value; if (d.c !== undefined) ui.rule.conditions[+d.c][d.k] = v; else ui.rule[d.k] = v; if (d.k === 'measure') page(); } });
+document.addEventListener('change', async (e) => {
+  const t = e.target, d = t.dataset; if (!st?.owner) return; const save = async (f) => { try { await f(); toast('Saved'); } catch (x) { toast(x.message); } t.blur?.(); await attempt(load); };
+  if (d.set) return save(() => post('setting', { key: d.set, value: t.type === 'checkbox' ? t.checked : t.value })); if (d.crew) return save(() => (d.crew === 'options' && t.checked && !st.settings.options ? post('setting', { key: 'options', value: true }) : post('crew', { id: d.crew, on: t.checked }))); if (d.orders) return save(() => post('crew', { id: d.orders, orders: t.value }));
+});
+document.addEventListener('keydown', (e) => { if (e.target.id === 'words' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover: hover)').matches) { e.preventDefault(); $('ask').requestSubmit(); } if (e.key === 'Escape' && seeing) { seeing = null; $('desk').classList.remove('peek'); pane(); } });
+$('scroll').addEventListener('scroll', () => { sticky = near(); }, { passive: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) attempt(async () => { await load(); listen(); }); });
+
+watchCharts();
+await attempt(async () => {
+  const old = (() => { try { return localStorage.getItem('owner-code'); } catch { return null; } })(), given = /^#owner=(.+)$/.exec(location.hash)?.[1] ?? old; if (given) { history.replaceState(null, '', '/'); try { await post('enter', { code: decodeURIComponent(given) }); } catch { /* an old code just means a visitor's view */ } try { localStorage.removeItem('owner-code'); } catch { /* fine */ } }
+  await load(); go('talk'); listen();
+});
+void line; window.desk = { eye };

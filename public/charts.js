@@ -1,0 +1,27 @@
+// Charts drawn from real figures. Every one has a crosshair, and its numbers are also written out beside it.
+import { $, day, esc, num, price } from './dom.js';
+const W = 640, seen = new Map(); let n = 0;
+const span = (a, pad = 0.06) => { const lo = Math.min(...a), hi = Math.max(...a), p = (hi - lo || Math.abs(hi) || 1) * pad; return [lo - p, hi + p]; };
+/** One line over time or price. `levels` are named horizontal lines, `marks` named vertical ones, `zero` shades above and below nothing. */
+export function line(points, { h = 200, fmt = num, x = (v) => v, levels = [], marks = [], zero = false, label = '' }) {
+  const ys = [...points.map((p) => p[1]), ...levels.map((l) => l[0]), ...(zero ? [0] : [])], [lo, hi] = span(ys), numeric = typeof points[0][0] === 'number', x0 = numeric ? points[0][0] : 0, x1 = numeric ? points.at(-1)[0] : points.length - 1;
+  const X = (v, i) => 4 + ((numeric ? v : i) - x0) / (x1 - x0 || 1) * (W - 8), Y = (v) => 10 + (hi - v) / (hi - lo) * (h - 34), d = points.map((p, i) => `${i ? 'L' : 'M'}${X(p[0], i).toFixed(1)} ${Y(p[1]).toFixed(1)}`).join(''), id = `c${++n}`; if (seen.size > 80) seen.delete(seen.keys().next().value);
+  seen.set(id, { xs: points.map((p, i) => X(p[0], i)), ys: points.map((p) => Y(p[1])), text: points.map((p) => `${x(p[0])}: ${fmt(p[1])}`), h });
+  const area = zero ? `<clipPath id="${id}u"><rect x="0" y="0" width="${W}" height="${Y(0)}"/></clipPath><clipPath id="${id}d"><rect x="0" y="${Y(0)}" width="${W}" height="${h}"/></clipPath><path class="gain" clip-path="url(#${id}u)" d="${d}L${X(x1, x1)} ${Y(0)}L${X(x0, 0)} ${Y(0)}Z"/><path class="loss" clip-path="url(#${id}d)" d="${d}L${X(x1, x1)} ${Y(0)}L${X(x0, 0)} ${Y(0)}Z"/><line class="axis" x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}"/>` : '';
+  let used = []; const place = (y) => { let t = Math.max(12, y - 5); while (used.some((u) => Math.abs(u - t) < 14)) t += 14; used.push(t); return t; };
+  return `<figure class="chart"><svg viewBox="0 0 ${W} ${h}" data-chart="${id}" role="img" aria-label="${esc(label)}">${area}${levels.map(([v, t, k]) => `<line class="level ${k ?? ''}" x1="0" x2="${W}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${W - 4}" y="${place(Y(v))}" text-anchor="end">${esc(t)}</text>`).join('')}${marks.map(([v, t]) => `<line class="mark" x1="${X(v)}" x2="${X(v)}" y1="8" y2="${h - 22}"/><text x="${Math.min(W - 60, Math.max(4, X(v) + 4))}" y="${h - 26}">${esc(t)}</text>`).join('')}<path class="line" d="${d}"/><text class="ax" x="4" y="${h - 6}">${esc(x(points[0][0]))}</text><text class="ax" x="${W - 4}" y="${h - 6}" text-anchor="end">${esc(x(points.at(-1)[0]))}</text><g class="cross" hidden><line y1="6" y2="${h - 22}"/><circle r="4"/></g></svg>${label ? `<figcaption>${esc(label)}</figcaption>` : ''}</figure>`;
+}
+export function candles(bars, { h = 240, levels = [], label = '' } = {}) {
+  const b = bars.slice(-90), [lo, hi] = span([...b.flatMap((q) => [q[2], q[3]]), ...levels.map((l) => l[0])], 0.04), step = (W - 8) / b.length, Y = (v) => 8 + (hi - v) / (hi - lo) * (h - 32), id = `c${++n}`; if (seen.size > 80) seen.delete(seen.keys().next().value);
+  seen.set(id, { xs: b.map((_, i) => 4 + (i + 0.5) * step), ys: b.map((q) => Y(q[4])), text: b.map((q) => `${day(q[0])}: close ${price(q[4])}, high ${price(q[2])}, low ${price(q[3])}`), h });
+  let used = []; const place = (y) => { let t = Math.max(12, y - 5); while (used.some((u) => Math.abs(u - t) < 14)) t += 14; used.push(t); return t; };
+  return `<figure class="chart"><svg viewBox="0 0 ${W} ${h}" data-chart="${id}" role="img" aria-label="${esc(label)}">${b.map((q, i) => { const x = 4 + (i + 0.5) * step, up = q[4] >= q[1], t = Y(Math.max(q[1], q[4])), u = Y(Math.min(q[1], q[4])); return `<g class="${up ? 'up' : 'down'}"><line x1="${x}" x2="${x}" y1="${Y(q[2])}" y2="${Y(q[3])}"/><rect x="${x - step * 0.34}" width="${step * 0.68}" y="${t}" height="${Math.max(1, u - t)}"/></g>`; }).join('')}${levels.map(([v, t, k]) => `<line class="level ${k ?? ''}" x1="0" x2="${W}" y1="${Y(v)}" y2="${Y(v)}"/><text x="4" y="${place(Y(v))}">${esc(t)}</text>`).join('')}<text class="ax" x="4" y="${h - 6}">${day(b[0][0])}</text><text class="ax" x="${W - 4}" y="${h - 6}" text-anchor="end">${day(b.at(-1)[0])}</text><g class="cross" hidden><line y1="6" y2="${h - 22}"/><circle r="4"/></g></svg>${label ? `<figcaption>${esc(label)}</figcaption>` : ''}</figure>`;
+}
+export function watchCharts() {
+  const tip = $('tip'), off = () => { tip.hidden = true; for (const c of document.querySelectorAll('.cross:not([hidden])')) c.setAttribute('hidden', ''); };
+  document.addEventListener('pointermove', (e) => {
+    const s = e.target.closest?.('svg[data-chart]'); if (!s) return off(); const c = seen.get(s.dataset.chart); if (!c) return; const r = s.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W; let k = 0; for (let i = 1; i < c.xs.length; i++) if (Math.abs(c.xs[i] - x) < Math.abs(c.xs[k] - x)) k = i;
+    const g = s.querySelector('.cross'); g.removeAttribute('hidden'); g.firstChild.setAttribute('x1', c.xs[k]); g.firstChild.setAttribute('x2', c.xs[k]); g.lastChild.setAttribute('cx', c.xs[k]); g.lastChild.setAttribute('cy', c.ys[k]); tip.textContent = c.text[k]; tip.hidden = false; const w = tip.offsetWidth; tip.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, e.clientX - w / 2))}px`; tip.style.top = `${Math.max(8, r.top - 34)}px`;
+  });
+  document.addEventListener('scroll', off, true);
+}
