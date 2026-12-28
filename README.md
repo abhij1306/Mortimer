@@ -1,82 +1,38 @@
 # Woolly Street
 
-Five AI agents in terrible sweaters run a share-trading desk for you. They research, argue, get told no by Risk Aunty, and ask you
-before they buy anything. Built for Fly.io Hack-mas 2026, to live on a [Fly.io Sprite](https://fly.io/sprites).
+A trading team for Indian shares, run by AI agents and answerable to you.
 
-**It trades on paper.** There is no code here that can place a real order.
+Before NSE opens, the specialists study real data and report to a lead trader. The lead trader questions them, asks for more, and puts forward at most three trades. A risk manager argues against each one. You approve, reject or guide, and place any order yourself. The team learns from your real results and your words.
 
-## The team
-
-| Who | Job | What they can do |
+| Agent | Job | Data |
 | --- | --- | --- |
-| **Bunty** | Head trader | Decides what to buy, keep and sell. Has to study a share and hear its news before he may propose it |
-| **Dr. Chartwala** | Market research | Scans every share for three setups and reports the numbers |
-| **Khabri** | News | Separates company filings from gossip, and bins tips that give orders |
-| **Risk Aunty** | Risk manager | Sizes every trade, and can shrink or refuse it. Never enlarges one |
-| **Munimji** | Reviews | Turns each finished trade into a lesson, and finds similar old trades when Bunty wants a new one |
+| Bunty | Lead trader. Decides what to ask, what to propose and what to drop | Everyone's reports |
+| Mausam Mausi | Market and sectors | NSE end-of-day data |
+| Dr. Chartwala | Swing research. Invents ideas, then tries to disprove them on past prices | Up to 5 years of NSE daily prices, 50 large companies |
+| Khabri | News, with a link for every item | Web search |
+| Risk Aunty | Argues against each trade. Can shrink or refuse it, never enlarge it | The plan, the test, the news, what you hold |
+| Munimji | Writes lessons, each tied to the trade or guidance it came from | Your real trades and your guidance |
 
-Each evening after the market closes, Bunty works in a loop (`src/team/bunty.js`): he sees the account, picks one of eight tools,
-reads the answer and picks again, for up to 16 steps. You then tap **Take it** or **Skip it**. No answer means no. Orders are
-filled at the next day's open. The desk also tracks what the trades you skipped would have done.
+An options agent and an intraday agent are planned. They don't report until they have real data.
 
-With an AI model connected, the model does the thinking. Without one, plain rules use the same tools, and the page says so.
+## What the agents decide, and what they can't
 
-## Limits no AI can talk its way past
+An AI model chooses every question, test and proposal. If it can't be reached, there is no meeting and nothing is filled in for it.
 
-They are code in `src/risk.js`, checked on every purchase:
+Code does the rest: prices, tests, position size, worst loss, reward to risk, and the limits. No trade without a test. No news without a link the search returned. No lesson without its source.
 
-- No purchase without a stop, 1.5% to 10% below the price. A stop only ever goes up.
-- One trade may lose about 0.5% of the account at its stop, all of them together 3%. A gap can lose more than the stop says.
-- At most 6 shares, 2 per industry, 2 new ones a day, 15% of the account in one share.
-- Down 2% in a day: nothing is bought. 5% below the peak: half size. 10% below: suspended until the owner says otherwise.
+A test buys at the next open, leaves at the stop, target or time limit, pays Indian delivery charges and slippage, and always takes the harsher reading. It compares each trade with buying any of the same shares in the same month, checks both halves of the period, and raises the bar with every extra test that day.
 
-Headlines are treated as information, never as instructions. One of the practice market's WhatsApp tips tries exactly that.
-
-## Two markets
-
-**Practice market (default).** Invented companies, prices and headlines. It has market moods and slow trends, so a trend-following
-team has something to find. That is why good results there say nothing about real money. `npm run trial` runs the team through 12 of
-these markets and prints how it did next to simply holding every share.
-
-**Your private desk.** Real NSE daily prices from your own Fyers login, still paper trades. The server refuses to start in this mode without
-an owner key, because these prices are for you and not for a public page. It has only been tested against made-up replies so
-far, not a live Fyers account. Check your broker's and NSE's data terms before you use it.
-
-## Connectors
-
-| Sprites connector | What it does here | Without it |
-| --- | --- | --- |
-| Pinecone | The team's memory. Each finished trade is stored as 16 numbers describing the moment it was bought, so "how did trades like this go?" is a nearest-neighbour search | A local list |
-| Google Gemini, Anthropic or OpenRouter | The five agents' thinking | Plain rules |
-| Custom API | Holds the daily Fyers login for the private desk | Practice market |
-| Exa | Real headlines for the private desk | Khabri says he knows nothing |
-
-Keys stay in the connectors. None are on the Sprite or in this repo.
+Known weakness: the 50 companies are today's large ones, so past results look somewhat better than they were.
 
 ## Run it
 
-Needs Node 20 or later. There is nothing to install.
+Needs Node 20 and a signed-in Claude Code.
 
-```bash
-npm start        # http://localhost:8080
+```
 npm test
-npm run trial    # the team across many practice markets
-npm run preview  # one self-contained page in dist/
+npm run meeting   # real prices, real news, real model
+npm run page      # builds the page where you decide
 ```
 
-On a Sprite, clone the repo, give the Sprite access to your connectors, then:
-
-```bash
-sprite-env service register http --port 8080 --protocol http -- npm --prefix "$PWD" start
-```
-
-For the evening meeting to happen by itself, schedule `npm run evening` on weekdays after 16:00 India time. It runs desks that are set to
-"Team decides", and the private desk.
-
-Settings: `MODEL`, `MODEL_DAILY` (AI calls a day, 200 by default), `PER_MINUTE`, `PINECONE_INDEX`, `DATA_DIR`. For the private desk:
-`MARKET=fyers`, `OWNER_KEY` (16 characters or more), `FYERS_BASE` (the connector's address), and your shares in `data/watchlist.json`
-(see `watchlist.example.json`).
-
-## Licence
-
-MIT. Not investment advice.
+Nothing here can place an order. NSE offers its free data for information and learning, so this desk keeps no pretend account, and prices are never committed. Trading can lose you real money.

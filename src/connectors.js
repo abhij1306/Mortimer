@@ -1,7 +1,5 @@
 // Finds this Sprite's connectors and calls them through the Sprites gateway.
 // No API key is ever read, stored or needed here: the gateway adds it.
-import { DIMS } from './memory.js';
-
 const GATEWAYS = process.env.GATEWAY_URL
   ? [process.env.GATEWAY_URL]
   : ['http://sprite.internal/v1/gateway', 'https://api.sprites.dev/v1/gateway'];
@@ -79,32 +77,6 @@ export async function askModel(system, user) {
   const json = String(text ?? '').match(/\{[\s\S]*\}/);
   if (!json) throw new Error('model did not answer with JSON');
   return JSON.parse(json[0]);
-}
-
-/** The team's memory in Pinecone. One index, one namespace; every record carries the desk it belongs to. */
-export class PineconeMemory {
-  static ready = null;
-  constructor(desk, index = process.env.PINECONE_INDEX || 'woolly-street') { Object.assign(this, { desk, index }); }
-  async base() {
-    const { pinecone } = await discover();
-    if (!pinecone) throw new Error('no Pinecone connector');
-    PineconeMemory.ready ??= this.ensureIndex(pinecone).catch((e) => { PineconeMemory.ready = null; throw e; });
-    await PineconeMemory.ready;
-    return `${pinecone}/indexes/${this.index}`;
-  }
-  async ensureIndex(pinecone) {
-    const res = await fetch(`${pinecone}/indexes/${this.index}`, { signal: AbortSignal.timeout(8000) });
-    if (res.ok) return;
-    if (res.status !== 404) throw new Error(`Pinecone answered ${res.status}`);
-    await post(`${pinecone}/indexes`, { name: this.index, dimension: DIMS, metric: 'cosine', spec: { serverless: { cloud: 'aws', region: 'us-east-1' } } });
-  }
-  async save({ id, vector, ...m }) {
-    await post(`${await this.base()}/vectors/upsert`, { vectors: [{ id: `${this.desk}:${id}`, values: vector, metadata: { ...m, desk: this.desk } }], namespace: 'trades' }, undefined, 8000);
-  }
-  async recall(vector, k = 8) {
-    const r = await (await post(`${await this.base()}/query`, { vector, topK: k, filter: { desk: { $eq: this.desk } }, includeMetadata: true, namespace: 'trades' }, undefined, 5000)).json();
-    return (r.matches ?? []).filter((m) => m.score > 0.6).map((m) => ({ id: m.id, score: m.score, ...m.metadata }));
-  }
 }
 
 /** Real headlines for the private desk, through the Exa connector. */

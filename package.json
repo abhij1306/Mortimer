@@ -1,15 +1,15 @@
 {
   "name": "tiltedsouls",
   "version": "2.0.0",
-  "description": "A team of AI agents in ugly sweaters that researches, argues about and paper-trades Indian shares for you. Runs on a Fly.io Sprite.",
+  "description": "A morning trading meeting for NSE shares, held by AI agents who report, argue and answer to you.",
   "type": "module",
   "scripts": {
-    "start": "node server.js",
-    "test": "node --test test/*.test.js",
-    "evening": "node scripts/evening.js",
-    "trial": "node scripts/trial.js",
-    "preview": "node scripts/build-preview.js"
+    "meeting": "node scripts/meeting.js",
+    "page": "node scripts/build-page.js",
+    "test": "node --test test/"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "license": "MIT"
 }

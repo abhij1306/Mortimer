@@ -10,19 +10,17 @@
 <header>
   <div class="lights" id="lights" aria-hidden="true"></div>
   <h1>Woolly Street</h1>
-  <p class="tag">Five AI agents in terrible sweaters. One share-trading desk.</p>
+  <p class="tag">Your trading team meets before the market opens. You decide.</p>
+  <div class="parade" id="parade" aria-hidden="true"></div>
   <div id="band"></div>
 </header>
-<p id="badge" class="badge"></p>
+<p id="badge" class="badge">Opening…</p>
 <main>
-  <section id="score" class="score" aria-label="How the desk is doing"></section>
-  <div id="alarm"></div>
-  <div class="go"><button id="next" class="big">Open the market</button><button id="week" class="big alt" hidden>Run a week</button></div>
-  <p id="hint" class="hint"></p>
+  <div id="go"></div>
   <nav role="tablist" id="tabs"></nav>
   <section id="panel" role="tabpanel" tabindex="-1"></section>
 </main>
-<footer id="foot"></footer>
+<footer><p>Prices: NSE end-of-day data, for private research. News: the web, with links. Nothing here can place an order: you do that in your broker’s app. Trading can lose you real money, and past results don’t promise future ones.</p></footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="/app.js"></script>
 </body>
