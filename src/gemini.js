@@ -9,15 +9,15 @@ export function gemini({ base, news = null, models = MODELS, call = post, pause 
   const spent = new Set(), rest = {}, used = {}; let turn = 0;
   async function ask(messages) {
     const body = { contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })), generationConfig: { responseMimeType: 'application/json' } };
-    for (let n = 0; n < 24; n++) {
+    for (let n = 0; n < 40; n++) {
       const open = models.filter((m) => !spent.has(m)); if (!open.length) throw Object.assign(new Error('The free AI allowance for today is used up. It starts again around 1:30 PM India time.'), { code: 'quota' });
       const ready = open.filter((m) => (rest[m] ?? 0) <= Date.now()); if (!ready.length) { await pause(Math.max(500, Math.min(...open.map((m) => rest[m])) - Date.now())); continue; }
       const model = ready[turn++ % ready.length];
       try {
-        const r = await call(`${base}/v1beta/models/${model}:generateContent`, body), c = r.candidates?.[0], text = (c?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('');
+        const r = await call(`${base}/v1beta/models/${model}:generateContent`, body, { ms: 120_000 }), c = r.candidates?.[0], text = (c?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('');
         if (!text) throw new Error(`${model} sent no answer (${c?.finishReason ?? r.promptFeedback?.blockReason ?? 'no reason given'})`); used[model] = (used[model] ?? 0) + 1; return text;
       } catch (e) {
-        if (e.status === 429) { const l = limitOf(e.message); if (l.daily) spent.add(model); else rest[model] = Date.now() + l.ms; } else if (e.status === 404 || e.status === 403) { spent.add(model); if (spent.size === models.length) throw e; } else if (e.status >= 500) rest[model] = Date.now() + 20_000; else throw e;
+        if (e.status === 429) { const l = limitOf(e.message); if (l.daily) spent.add(model); else rest[model] = Date.now() + l.ms; } else if (e.status === 404 || e.status === 403) { spent.add(model); if (spent.size === models.length) throw e; } else if (e.status >= 500 || ['TimeoutError', 'AbortError'].includes(e.name)) rest[model] = Date.now() + 30_000; else throw e; // busy models get a rest, then another try
       }
     }
     throw new Error('The AI models are too busy right now.');
