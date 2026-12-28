@@ -15,7 +15,7 @@ export class Mind {
   constructor(ask, { search = null, budget = 45, emit = () => {} } = {}) { Object.assign(this, { askRaw: ask, searchRaw: search, budget, used: 0, emit }); }
   spend() { if (this.used >= this.budget) throw new MindError(`This meeting used its ${this.budget} AI calls and was stopped`, 'budget'); this.used++; this.emit({ type: 'spent', used: this.used, budget: this.budget }); }
   async ask(messages) { this.spend(); let t; try { t = await this.askRaw(messages); } catch (e) { throw new MindError(e.message || 'The AI model could not be reached', e.code ?? 'model'); } if (!String(t ?? '').trim()) throw new MindError('The AI model sent an empty answer'); return String(t); }
-  async search(prompt) { if (!this.searchRaw) throw new MindError('There is no news search connected here', 'no_search'); this.spend(); return this.searchRaw(prompt); }
+  async search(prompt, queries = []) { if (!this.searchRaw) throw new MindError('There is no news search connected here', 'no_search'); this.spend(); return this.searchRaw(prompt, queries); }
 
   /**
    * Runs one agent until it gives its final answer.

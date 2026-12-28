@@ -4,9 +4,10 @@
   "description": "A morning trading meeting for NSE shares, held by AI agents who report, argue and answer to you.",
   "type": "module",
   "scripts": {
+    "start": "node server.js",
     "meeting": "node scripts/meeting.js",
     "page": "node scripts/build-page.js",
-    "test": "node --test test/"
+    "test": "node --test test/*.test.js"
   },
   "engines": {
     "node": ">=20"

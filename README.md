@@ -44,3 +44,15 @@ On a Sprite with the Pinecone connector (or elsewhere with `PINECONE_API_KEY`), 
 ## A longer price history
 
 Set `PRICE_LIBRARY` to a folder with your own `own.json` and `own.bin` (the layout is described in `src/library.js`) to test ideas on more shares and years. That data never belongs in this repository.
+
+## On a Sprite
+
+`npm start` serves the desk on port 8080. Keep the Sprite's address private: it shows NSE prices and your trades, and Sprites signs you in before anything reaches it.
+
+It uses these Sprites connectors, so no key is ever on the Sprite:
+
+- **Gemini** is the agents' mind. The free models have small daily limits, so when one is used up the next takes over.
+- **Tavily** is the news search. Without it the news report says it can't search, and no share can be proposed.
+- **Pinecone** is the long memory.
+
+A Sprite automation can run `node scripts/morning.js` before the market opens. It wakes the Sprite, holds the meeting and lets it sleep again.
