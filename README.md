@@ -34,7 +34,7 @@ Code written by an AI that also reads the web is not trusted (`src/forge.js`, `s
 
 ## It keeps its own hours
 
-Mortimer sets its own alarm on the Sprite (`src/alarm.js`). The machine sleeps and costs next to nothing until then, wakes itself, holds the shift, and goes back to sleep. Move the shift in Settings, or ask for it in words, and the alarm moves too. A shift that breaks off is tried once more.
+You run the agents when you like, with one button. If you want them every day, switch that on in Settings and pick a time: Mortimer then sets its own alarm on the Sprite (`src/alarm.js`), wakes, holds the shift and goes back to sleep. It is off until the owner confirms it, and neither a restart nor an update can switch it on. A shift that breaks off is tried once more.
 
 ## What the agents decide, and what they can't
 

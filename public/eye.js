@@ -7,16 +7,16 @@ float lit(float k){float s=0.;for(int i=0;i<8;i++){s+=seg[i]*(1.-smoothstep(.0,.
 void main(){
  vec2 p=(gl_FragCoord.xy-vec2(res.x*.5,res.y*mix(.1,.46,big)))/res.y; float R=mix(.56,.36,big); p/=R;
  float r=length(p), a=1.-atan(p.y,p.x)/3.14159265, k=a*8., f=fract(k), l=lit(k);
- vec3 ox=vec3(.77,.16,.06), su=vec3(1.,.74,.16), soot=vec3(.043,.035,.031);
+ vec3 ox=vec3(1.25,.05,.86), su=vec3(.35,.92,1.), soot=vec3(.027,.008,.051);
  float dust=fbm(p*vec2(1.3,2.6)+vec2(t*.035,-t*.012)), dust2=fbm(p*3.1+vec2(-t*.06,t*.02));
  float halo=exp(-max(r-1.,0.)*1.35);
- vec3 c=soot+ox*halo*(.24+.62*dust)*(.7+heat*.6)+vec3(.5,.22,.06)*exp(-abs(p.y)*3.2)*(.2+.5*dust2)*(.75+.5*heat);
+ vec3 c=soot+ox*halo*(.24+.62*dust)*(.7+heat*.6)+vec3(.55,.04,.75)*exp(-abs(p.y)*3.2)*(.2+.5*dust2)*(.75+.5*heat);
  if(p.y>0.){
   float ray=l*exp(-max(r-1.34,0.)*.9)*(.35+.9*dust2)*smoothstep(1.3,1.5,r); c+=mix(ox,su,.55)*ray*.6;
   float edge=smoothstep(0.,.035,f)*smoothstep(0.,.035,1.-f), blade=smoothstep(1.06,1.075,r)*(1.-smoothstep(1.31,1.325,r))*edge;
-  vec3 steel=vec3(.2,.155,.125)*(.45+1.*fbm(p*9.))+ox*.42*smoothstep(1.3,1.05,r);
+  vec3 steel=vec3(.2,.13,.27)*(.45+1.*fbm(p*9.))+ox*.42*smoothstep(1.3,1.05,r);
   c=mix(c,steel,blade*.95); c+=mix(ox,su,smoothstep(.2,1.,l))*blade*l*(.75+.25*sin(t*3.+k*2.));
-  float disc=1.-smoothstep(.985,1.,r); c=mix(c,vec3(.012,.009,.008)+vec3(.05,.022,.012)*fbm(p*5.+t*.02),disc);
+  float disc=1.-smoothstep(.985,1.,r); c=mix(c,vec3(.012,.004,.02)+vec3(.05,.01,.06)*fbm(p*5.+t*.02),disc);
   c+=mix(ox,su,.35)*smoothstep(.03,.0,abs(r-1.))*(.5+.6*heat);
   float w=mix(.035,.16,open)*sqrt(max(0.,1.-p.y*p.y*1.35)), s=1.-smoothstep(w*.55,w,abs(p.x)); c+=mix(ox,su,.6)*s*disc*(.75+.35*heat)*step(p.y,.86); c+=ox*disc*exp(-abs(p.x)*mix(7.,4.,open))*.42*(.6+heat);
  } else { float g=exp(p.y*7.); c=soot*.75+ox*g*(.12+.3*dust2)*exp(-abs(p.x)*.7)*(.6+heat); }

@@ -5,11 +5,11 @@ import { wake } from './eye.js';
 import { dead, grave } from './grave.js';
 import { callCard, describe, evidence, item } from './feed.js';
 import { jobOf, watchHints } from './terms.js';
-import { title, today } from './today.js';
+import { ticker, title, today } from './today.js';
 import { blank, calls, fine, settings, strategies } from './views.js';
 
 let st = null, view = 'today', source = null, seeing = null, sticky = true; const open = new Set(), ui = { rule: blank(), result: null, dig: { coin: 'SOL', hold: 30, stop: 15 }, dug: null }, bars = new Map(), eye = wake($('eye')), BLADES = ['regime', 'technical', 'options', 'news', 'positioning', 'onchain', 'risk', 'review'];
-const VIEWS = [['today', 'Today', 'Today'], ['grave', 'Test a trade', 'Test'], ['talk', 'Agents at work', 'Agents'], ['calls', 'Trade ideas', 'Ideas'], ['strategies', 'What works', 'Rules'], ['settings', 'Settings', 'Settings']], SUGGEST = [['Run today’s shift', null], ['What could lose me the most right now?'], ['Find me one calm coin']];
+const VIEWS = [['today', 'Today', 'Today'], ['grave', 'Test a trade', 'Test'], ['talk', 'Agents at work', 'Agents'], ['calls', 'Trade ideas', 'Ideas'], ['strategies', 'What works', 'Rules'], ['settings', 'Settings', 'Settings']], SUGGEST = [['Run the agents now', null], ['What could lose me the most right now?'], ['Find me one calm coin']];
 const toast = (t) => { const x = $('toast'); x.textContent = t; x.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => x.classList.remove('on'), 5000); };
 const attempt = async (f) => { try { return await f(); } catch (e) { toast(e.message); } };
 
@@ -44,10 +44,13 @@ function crew() {
   $('crew').innerHTML = st.crew.map((c) => { const x = by[c.id], on = c.id === 'lead' ? lead || st.status.busy : !!x, s = x?.steps?.findLast((q) => q.state === 'working'); return `<li class="${on ? 'on' : ''} ${c.off ? 'off' : ''}" title="${esc(c.does)}"><i class="lamp"></i><b>${esc(c.name)}</b><span>${c.off ? 'Off' : x ? esc(s ? describe(s, st) : 'Working') : esc(jobOf(c.id, c.job))}</span></li>`; }).join('');
   const own = Object.keys(by).filter((k) => !BLADES.includes(k)).length; eye.set({ seg: BLADES.map((k, i) => (by[k] ? 1 : i === 7 && own ? 0.6 : 0)), open: st.status.busy ? 1 : 0, heat: st.status.busy ? 1 : 0, big: 0 });
 }
+/** Two copies side by side, so the second is on screen by the time the first has left. */
+function led() { const el = $('led'), t = ticker(st); if (el.html === t) return; el.html = t; el.innerHTML = `<p><span>${t}</span><span>${t}</span></p>`; el.style.setProperty('--long', `${Math.max(30, el.firstChild.scrollWidth / 2 / 60)}s`); }
 function chrome() {
+  led();
   const due = st.calls.filter((c) => c.answer === null && c.status === 'waiting').length, tab = (k, t) => `<button data-go="${k}" class="${view === k ? 'on' : ''}" ${view === k ? 'aria-current="page"' : ''}>${t}${k === 'today' && due ? `<em aria-label="${due} waiting">${due}</em>` : ''}</button>`;
   $('nav').innerHTML = VIEWS.map(([k, t]) => tab(k, k === 'talk' && st.owner ? 'Talk to Mortimer' : t)).join(''); $('tabs').innerHTML = VIEWS.map(([k, , t]) => tab(k, k === 'talk' && st.owner ? 'Talk' : t)).join(''); $('desk').dataset.view = view; $('desk').classList.toggle('busy', st.status.busy);
-  $('say').innerHTML = view === 'today' ? `<h1>${title(st)}</h1>` : `<b>${st.owner ? 'Mortimer' : 'Agents at work'}</b><span>${st.status.shift ? 'On the daily shift' : st.status.hearing ? `Arguing over a trade: ${esc(st.status.hearing)}` : st.status.busy ? 'Working' : st.owner ? 'Ready' : 'Resting until the next shift'}</span>`;
+  $('say').innerHTML = view === 'today' ? `<h1>${title(st)}</h1>` : `<b>${st.owner ? 'Mortimer' : 'Agents at work'}</b><span>${st.status.shift ? 'Hunting for trades' : st.status.hearing ? `Arguing over a trade: ${esc(st.status.hearing)}` : st.status.busy ? 'Working' : st.owner ? 'Ready' : 'Resting'}</span>`;
   $('foot').innerHTML = `${st.owner ? `<p>AI today $${st.spend.day.toFixed(2)} of $${st.settings.day_budget}</p>` : ''}${fine(st)}`; $('fine').innerHTML = fine(st);
   const box = $('ask'), was = $('words')?.value ?? '', focus = document.activeElement?.id === 'words';
   const html = st.owner ? `${!st.status.busy ? `<div class="suggest">${SUGGEST.map(([t, v], i) => `<button type="button" ${i === 0 ? 'data-shift' : `data-say="${esc(t)}"`}>${esc(t)}</button>`).join('')}</div>` : ''}<div class="box"><textarea id="words" rows="1" maxlength="4000" placeholder="${st.ready ? 'Ask about a coin, a trade or the market' : 'There is no Claude connector on this machine yet.'}" aria-label="Message Mortimer" ${st.ready ? '' : 'disabled'}></textarea>${st.status.busy ? '<button type="button" class="stop" data-do="stop">Stop</button>' : ''}<button class="send">Send</button></div>` : '<p class="watching"><button type="button" class="plain" data-go="grave">Test a trade of your own</button></p>';

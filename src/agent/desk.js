@@ -35,7 +35,7 @@ export class Desk {
   /** Queues a message for Mortimer. Replies arrive through the feed. */
   say(text, { shift = false } = {}) {
     const t = cut(text, 4000); if (!t) throw new Error('Say something first'); if (this.queue.length >= 5) throw new Error('Five messages are already waiting'); const talk = `X${Date.now()}`;
-    const item = this.feed.add(shift ? { kind: 'shift', talk, public: true, text: 'Daily shift' } : { kind: 'owner', talk, text: t }); this.queue.push({ text: t, talk, shift, item }); this.run(); return item.id;
+    const item = this.feed.add(shift ? { kind: 'shift', talk, public: true, text: 'Agents’ run' } : { kind: 'owner', talk, text: t }); this.queue.push({ text: t, talk, shift, item }); this.run(); return item.id;
   }
   /** Puts one trade before the crew, in public. The question is written here, from a coin and two numbers. */
   async hear({ coin, hold, stop }) {
