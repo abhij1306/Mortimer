@@ -47,11 +47,11 @@ Set `PRICE_LIBRARY` to a folder with your own `own.json` and `own.bin` (the layo
 
 ## On a Sprite
 
-`npm start` serves the desk on port 8080. Keep the Sprite's address private: it shows NSE prices and your trades, and Sprites signs you in before anything reaches it.
+Run `npm ci` once, then `npm start` serves the desk on port 8080. Keep the Sprite's address private: it shows NSE prices and your trades, and Sprites signs you in before anything reaches it.
 
 It uses these Sprites connectors, so no key is ever on the Sprite:
 
-- **Gemini** is the agents' mind. The free models have small daily limits, so when one is used up the next takes over.
+- **Anthropic** is the agents' mind (Claude Opus 5.6). Every call is priced, and the desk stops at `DAY_LIMIT_USD` (10 by default) a day and 45 calls a meeting. Without it, a **Gemini** connector can stand in.
 - **Exa** is the news search. Without it the news report says it can't search, and no share can be proposed.
 - **Pinecone** is the long memory.
 

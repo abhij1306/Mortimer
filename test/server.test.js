@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { spawn } from 'node:child_process'; import { mkdtemp, writeFile, readFile } from 'node:fs/promises'; import { createServer } from 'node:http';
-import { gemini, limitOf } from '../src/gemini.js';
+import { claude, priceOf, purse } from '../src/claude-api.js'; import { gemini, limitOf } from '../src/gemini.js';
 const fail = (status, m) => Object.assign(new Error(m), { status }), says = (t) => ({ candidates: [{ content: { parts: [{ text: 'secret thoughts', thought: true }, { text: t }] } }] });
 test('a used-up free model hands over to the next, and none left means no answer', async () => {
   const asked = [], call = async (u) => { const m = /models\/([^:]+)/.exec(u)[1]; asked.push(m); if (m === 'a') throw fail(429, 'Quota exceeded: GenerateRequestsPerDayPerProjectPerModel'); return says('{"ok":1}'); }, g = gemini({ base: 'x', models: ['a', 'b'], call, pause: async () => {} });
@@ -20,4 +20,11 @@ test('the desk saves what the owner does, uses its own copy of a plan, and refus
     assert.equal((await post('/api/meet', {})).status, 400); const d = await (await fetch(`${at}/api/desk`)).json(); assert.equal(d.mind, false); assert.equal(d.state.trades.length, 1); assert.equal(JSON.parse(await readFile(`${dir}/desk.json`)).trades.length, 1);
     for (const u of ['/', '/app.js', '/link.js', '/people.js', '/team.js', '/lab.js', '/plan.js', '/book.js', '/style.css']) assert.equal((await fetch(at + u)).status, 200, u); assert.equal((await fetch(`${at}/data/desk.json`)).status, 404);
   } finally { p.kill(); gate.close(); }
+});
+const answer = (text, stop_reason = 'end_turn') => ({ beta: { messages: { stream: () => ({ finalMessage: async () => ({ stop_reason, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text }], usage: { input_tokens: 100_000, output_tokens: 10_000 } }) }) } } });
+test('every AI call is priced, and the day limit survives a restart', async () => {
+  const f = `${await mkdtemp('/tmp/purse-')}/spend.json`, ask = (n) => claude({ client: answer('{"ok":1}'), money: purse(f, 1), model: 'claude-opus-5-6' }).ask([{ role: 'user', content: n }]);
+  assert.equal(priceOf({ input_tokens: 1e6, cache_creation_input_tokens: 1e6, cache_read_input_tokens: 1e6, output_tokens: 1e6 }, 'claude-opus-5-6'), 29.2);
+  assert.equal(await ask('a'), '{"ok":1}'); await ask('b'); const s = await purse(f).read(); assert.deepEqual([s.calls, Math.round(s.usd * 100)], [2, 120]); await assert.rejects(ask('c'), /AI limit of \$1/);
+  await assert.rejects(claude({ client: answer('', 'refusal'), money: purse(`${f}2`) }).ask([]), /declined/);
 });
