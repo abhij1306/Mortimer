@@ -107,7 +107,7 @@ export function judge(w, tries = 1) {
     : w.trades >= 60 && w.months >= 18 && w.blocks >= 12 && avg >= 0.8 && chance < 0.025 && both ? ['strong', 'It beat ordinary buying in both halves, and luck is an unlikely explanation.']
     : w.trades >= 30 && w.months >= 10 && w.blocks >= 8 && avg >= 0.4 && chance < 0.2 && both ? ['some', 'It beat ordinary buying in both halves, but luck could still explain part of it.']
     : ['weak', w.trades < 30 || w.months < 10 ? 'Too few trades or months to trust.' : !both ? 'It only worked in one half of the period.' : avg < 0.4 ? 'It beat ordinary buying, but what is left after costs is too thin to rely on.' : 'Luck explains it well enough.'];
-  return { grade, why, tries, luck_pct: round(chance * 100, 1), ...today(w.now, grade) };
+  const seen = { grade, why, tries, luck_pct: round(chance * 100, 1), ...today(w.now, grade) }; return w.trial && !w.trial.stands && grade !== 'against' ? { ...seen, grade_now: 'retired', now: { ...seen.now, why: `This rule is retired. ${w.trial.why}` } } : seen;
 }
 /** The same rule, counting only trades that began in the kind of market we have today. Good years must not vouch for a rule in bad ones, so this can lower a grade and never raise it. */
 function today(q, grade) {
@@ -130,14 +130,23 @@ export function collect(data, given, built = {}) {
   // Ordinary buying means any of the coins bought the same day. Comparing with the whole month would credit a rule that buys after falls for the market's own bounce.
   // With few coins, it means the same coin bought on any day of the same year.
   const avgOf = {}, ordinary = (t) => { const d = t.d, k = few ? `${t.s}${d.slice(0, 4)}` : d; return (avgOf[k] ??= mean(few ? own[k] : base[d]?.length >= 10 ? base[d] : base[d.slice(0, 7)])); };
-  const usable = trades.filter((t) => base[t.d.slice(0, 7)]).sort((a, b) => (a.d < b.d ? -1 : 1)); for (const t of usable) t.edge = t.net - ordinary(t); return { rule, trades: usable, hit, now, coins: fits.length, few, lastDay };
+  const usable = trades.filter((t) => base[t.d.slice(0, 7)]).sort((a, b) => (a.d < b.d ? -1 : 1)); const btc = new Map((data.BTC ?? []).map((x) => [x.d, x.c])); for (const t of usable) { t.edge = t.net - ordinary(t); t.end = data[t.s][t.out].d; const a = btc.get(t.d), z = btc.get(t.end); if (a && z) t.btc = (z / a - 1 - roundTrip) * 100; } return { rule, trades: usable, hit, now, coins: fits.length, few, lastDay };
+}
+/** Rules earn their place on trades that ended before this day. Everything after it was set aside for one final look. */
+export const SPLIT = '2025-01-01';
+const beside = (a) => { const b = a.filter((t) => Number.isFinite(t.btc)); return b.length ? { bitcoin_pct: round(mean(b.map((t) => t.btc))), beats_bitcoin_by_pct: round(mean(b.map((t) => t.net - t.btc))) } : {}; };
+/** Whether a rule earned its place before the split, and what it did afterwards, next to ordinary coins and to Bitcoin itself. */
+export function trial(trades, hold) {
+  const before = trades.filter((t) => t.end < SPLIT), since = trades.filter((t) => t.d >= SPLIT); if (before.length < 30) return { stands: false, why: `It had only ${before.length} finished trades before 2025, too few to earn a place.` };
+  const w = weigh(before, hold), stands = w.avg_net_pct > 0 && w.edge_first_half > 0 && w.edge_second_half > 0 && w.p < 0.1, brief = (a) => (a.length ? (({ avg_net_pct, ordinary_pct, edge_pct, won_pct }) => ({ trades: a.length, avg_net_pct, ordinary_pct, edge_pct, won_pct, ...beside(a) }))(weigh(a, hold)) : { trades: 0 });
+  return { stands, why: stands ? 'It earned its place on trades that ended before 2025.' : w.avg_net_pct <= 0 ? 'Before 2025 it already lost money.' : w.edge_first_half <= 0 || w.edge_second_half <= 0 ? 'Before 2025 it did not beat ordinary buying in both halves.' : 'Before 2025 luck explained it well enough.', before: brief(before), since: brief(since) };
 }
 /** Tests a rule on every coin given and grades it. */
 export function testRule(data, given, tries = 1, { all = false, built = {} } = {}) {
   const { rule, trades, now, coins, few, lastDay } = collect(data, given, built), of = climate(data.BTC), out = { rule, coins, compared_with: few ? 'the same coins bought on any day of the same year' : 'the same coins bought on the same days', trades: trades.length, matches_now: now, ...(all ? { all: trades } : {}) };
   if (trades.length < 5) return { ...out, ...judge(out) };
   const w = weigh(trades, rule.hold_days, of, of[lastDay]), net = trades.map((t) => t.net), wins = net.filter((x) => x > 0), losses = net.filter((x) => x <= 0), dates = Object.values(data).flatMap((b) => [b[0]?.d, b.at(-1)?.d]).filter(Boolean).sort(), ended = (how) => round((trades.filter((x) => x.how === how).length / trades.length) * 100, 0);
-  return { ...out, ...w, ...judge(w, tries), from: dates[0], to: dates.at(-1), hit_stop_pct: ended('stop'), hit_target_pct: ended('target'), usual_win_pct: wins.length ? round(mean(wins)) : null, usual_loss_pct: losses.length ? round(mean(losses)) : null, worst_pct: round(Math.min(...net)), typical_miss_pct: round(sd(net)) };
+  const tried = trial(trades, rule.hold_days); return { ...out, ...w, ...beside(trades), trial: tried, ...judge({ ...w, trial: tried }, tries), from: dates[0], to: dates.at(-1), hit_stop_pct: ended('stop'), hit_target_pct: ended('target'), usual_win_pct: wins.length ? round(mean(wins)) : null, usual_loss_pct: losses.length ? round(mean(losses)) : null, worst_pct: round(Math.min(...net)), typical_miss_pct: round(sd(net)) };
 }
 
 /** Plain facts about one coin's chart. */

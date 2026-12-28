@@ -13,6 +13,7 @@ import { ask, docket } from './src/hearings.js';
 import { MEASURES, readRule } from './src/lab.js';
 import { fromOwner, scrubber } from './src/privacy.js';
 import { FIELDS } from './src/settings.js';
+import { METHOD } from './src/strategies.js';
 
 const DATA = process.env.DATA || 'data', PORT = +(process.env.PORT || 8080), bad = (m, code = 400) => Object.assign(new Error(m), { http: code }), today = () => new Date().toISOString().slice(0, 10), sha = (s) => createHash('sha256').update(String(s)).digest();
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
@@ -50,7 +51,7 @@ const market_as_of = () => desk.market_status?.as_of ?? desk.book.asOf ?? null;
 let counting = null;
 function bookNow() {
   const s = desk.state, key = JSON.stringify([s.calls.map((c) => [c.id, c.answer, c.status, c.now_pct]), s.settings, market_as_of()]);
-  if (s.calls.length && s.book?.key !== key && !counting && !desk.busy) counting = Promise.all([market.call('book', { calls: s.calls, settings: s.settings }, 60_000), market.call('record', { calls: s.calls }, 60_000)]).then(async ([value, record]) => { s.record = record; s.book = { key, value }; await desk.keep(); feed.tell({ refresh: true }); }, (e) => console.error('Book:', e.message)).finally(() => { counting = null; });
+  if (s.calls.length && s.book?.key !== key && !counting && !desk.busy) counting = Promise.all([market.call('book', { calls: s.calls, settings: s.settings }, 60_000), market.call('record', { calls: s.calls }, 60_000).then(async (r) => ({ ...r, refused: s.passed?.length ? (await market.call('record', { calls: s.passed }, 60_000)).not_approved : null }))]).then(async ([value, record]) => { s.record = record; s.book = { key, value }; await desk.keep(); feed.tell({ refresh: true }); }, (e) => console.error('Book:', e.message)).finally(() => { counting = null; });
   return s.book?.value ?? null;
 }
 
@@ -88,7 +89,7 @@ function digAhead() {
 /** Once for each day of prices and each set of limits, the desk's code is sent back to 2020 to see what it would have made. */
 let walking = false;
 function walkAhead() {
-  const s = desk.state, { risk_per_call, risk_total, crash_loss, per_coin, invested, open_calls, calls_per_shift, proof, hold_min, hold_max } = s.settings, limits = { risk_per_call, risk_total, crash_loss, per_coin, invested, open_calls, calls_per_shift, proof, hold_min, hold_max }, key = JSON.stringify([market_as_of(), limits]); if (walking || desk.busy || !desk.book.asOf || s.past?.key === key) return;
+  const s = desk.state, { risk_per_call, risk_total, crash_loss, per_coin, invested, open_calls, calls_per_shift, proof, hold_min, hold_max } = s.settings, limits = { risk_per_call, risk_total, crash_loss, per_coin, invested, open_calls, calls_per_shift, proof, hold_min, hold_max }, key = JSON.stringify([market_as_of(), limits, METHOD]); if (walking || desk.busy || !desk.book.asOf || s.past?.key === key) return;
   walking = true; (desk.book.stale ? desk.regrade() : Promise.resolve()).then(() => market.call('walk', { settings: s.settings })).then(async (value) => { s.past = { key, value }; await desk.keep(); feed.tell({ refresh: true }); }, (e) => console.error('Walk:', e.message)).finally(() => { walking = false; });
 }
 const asked = new Set(), SALT = randomBytes(16);

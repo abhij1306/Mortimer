@@ -60,6 +60,8 @@ Code does the rest, and no agent can talk its way past it:
 
 The desk starts with 20 well-known rules. Most of them fail, and the page shows that.
 
+Every rule must also earn its place on trades that ended before 2025. Rules that didn't are retired and can't support a trade. Trades begun since were looked at once, afterwards. The 4 textbook rules that were kept made 0.6% a trade, against a loss of 1.3% in Bitcoin on the same days; that lead over Bitcoin could still be luck (16%). The 16 that were retired lost 4.3% a trade. The whole period had been seen before this split was made, so it is a fair check, not a perfect one.
+
 ## What to be careful about
 
 - Option premiums are estimates worked out from published volatility, with trading costs added. They are not quotes. Against real Binance quotes from June to October 2023, the desk's buying price was about 7% dearer than the real one and its selling price about the same, so it errs against itself. The volatility record starts in June 2023, so no option test here can prove much.

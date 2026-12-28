@@ -27,7 +27,7 @@ export const STARTERS = [
   ['onchain', 'Coins leaving exchanges for a month', rule([c('exchange_coins', 30, '<', -2)], 15, 60, 60)],
   ['onchain', 'Active addresses up a quarter in a month', rule([c('address_growth', 30, '>', 25)], 20, 60, 30)],
 ];
-const METHOD = 3; // METHOD goes up when the way rules are judged changes, so every rule is judged again
+export const METHOD = 4; // METHOD goes up when the way rules are judged changes, so every rule is judged again
 export class Strategies {
   constructor(file, market) { Object.assign(this, { file, market, all: [], tools: [], asOf: null, n: 0, method: null }); }
   async open() { try { Object.assign(this, JSON.parse(await readFile(this.file, 'utf8'))); } catch (e) { if (e.code !== 'ENOENT') throw e; } return this; }
@@ -51,4 +51,4 @@ export class Strategies {
   build({ name, what, code, by, today }) { return (this.line = (this.line ?? Promise.resolve()).catch(() => {}).then(async () => { const old = this.tools.find((t) => t.code === code), first = await this.market.call('build', { code }); if (old) return { ...old, first }; const t = { id: `M${this.tools.length + 1}`, name, what, code, by, made_on: today, first }; this.tools.push(t); await this.save(); return t; })); }
   get(id) { return this.all.find((t) => t.id === id); }
 }
-export const brief = (t) => ({ id: t.id, idea: t.idea, tested_for: t.by, grade: t.grade, why: t.why, grade_today: t.grade_now, in_markets_like_today: t.now && (({ p, blocks, ...q }) => q)(t.now), past_trades: t.trades, average_result_pct: t.avg_net_pct, ordinary_buying_pct: t.ordinary_pct, won_pct: t.won_pct, usual_win_pct: t.usual_win_pct, usual_loss_pct: t.usual_loss_pct, worst_pct: t.worst_pct, ended_at_stop_pct: t.hit_stop_pct, ended_at_target_pct: t.hit_target_pct, luck_pct: t.luck_pct, better_than_ordinary_first_half_pct: t.edge_first_half, better_than_ordinary_second_half_pct: t.edge_second_half, exits: t.rule && { stop_pct: t.rule.stop_pct, target_pct: t.rule.target_pct, hold_days: t.rule.hold_days }, coins_that_meet_it_today: t.matches_now?.slice(0, 25) });
+export const brief = (t) => ({ id: t.id, idea: t.idea, tested_for: t.by, grade: t.grade, why: t.why, grade_today: t.grade_now, in_markets_like_today: t.now && (({ p, blocks, ...q }) => q)(t.now), past_trades: t.trades, average_result_pct: t.avg_net_pct, ordinary_buying_pct: t.ordinary_pct, bitcoin_same_days_pct: t.bitcoin_pct, earned_its_place: t.trial?.stands, since_2025_the_final_check: t.trial?.since, won_pct: t.won_pct, usual_win_pct: t.usual_win_pct, usual_loss_pct: t.usual_loss_pct, worst_pct: t.worst_pct, ended_at_stop_pct: t.hit_stop_pct, ended_at_target_pct: t.hit_target_pct, luck_pct: t.luck_pct, better_than_ordinary_first_half_pct: t.edge_first_half, better_than_ordinary_second_half_pct: t.edge_second_half, exits: t.rule && { stop_pct: t.rule.stop_pct, target_pct: t.rule.target_pct, hold_days: t.rule.hold_days }, coins_that_meet_it_today: t.matches_now?.slice(0, 25) });
