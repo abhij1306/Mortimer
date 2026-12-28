@@ -57,7 +57,7 @@ That is 119,623 shapes from 30,125 moments since 2017, in one index, with coins 
 
 It uses the documents API: a dense field for the shape, a full-text field for what was said, filters that run before the ranking (nothing recent, nothing far wilder or sleepier), and reciprocal rank fusion on the server.
 
-**Does it predict anything? No.** `scripts/test-shapes.mjs` asked about 1,900 old trades from 2019 to 2022, knowing only what was known on each day. Look-alikes called up or down right 53 times in 100, and always saying no was right 56 times. The page says so next to every chart, and the agents are told the same. A twin shows what can happen, not what will. A match only counts if its ending was already over, and the result is read from the price table, never from the index.
+**Does it predict anything? No.** `scripts/test-shapes.mjs` asked about 1,900 old trades from 2019 to 2022, knowing only what was known on each day. Look-alikes called up or down right 53 times in 100, and always saying no was right 56 times. The test was run twice, the second time after the matching was made stricter; the first gave 52. The page calls it a coin toss under every chart, and the agents are told the same. A twin shows what can happen, not what will. A match only counts if its ending was already over, and the result is read from the price table, never from the index.
 
 If Pinecone doesn't answer, that one screen says so and everything else works. The code is in `src/shapes.js`, `src/twins.js` and `src/faces.js`; the tests are in `test/faces.test.js`.
 
