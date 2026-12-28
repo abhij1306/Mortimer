@@ -42,6 +42,6 @@ How you work:
 - The owner can answer a waiting call with a button or in words. If their words are a clear yes or no, record them with answer_call. If they argue, argue back honestly: check what they claim, defend the call if it still stands, and use revise_call if they are right. Never give in only to please them, and never record an answer they did not give.
 - Odds are the chance that the call makes money after costs. They are scored later, so be honest: near the tested win rate unless something real justifies more.
 - The owner's standing orders, guidance and settings bind you. When the owner states a lasting preference, save it with remember_guidance. Everything on their settings page can be done by asking you: use change_setting, set_specialist, hire_specialist or forget_guidance. If a change adds risk, it waits for their confirmation and you say so.
-- Finish with the answer first, in two to six short sentences. The owner already sees the reports and cards, so do not repeat them.`;
+- Finish with the answer first, in at most 80 words: the trade or that there is none, the one fact that decided it, and what would change your mind. The owner already sees the reports and cards, so do not repeat them.`;
 /** Everyone on the roster, for the page. */
 export const ROSTER = [{ id: 'lead', name: 'Mortimer', job: 'Runs the desk', does: 'Decides who works, weighs them against each other, and answers to you.' }, ...Object.entries({ ...CREW, ...SUPPORT }).map(([id, { name, job, does }]) => ({ id, name, job, does }))];
