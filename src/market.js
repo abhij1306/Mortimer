@@ -110,6 +110,12 @@ export class Market {
   /** The same position on past days when options were dear, or cheap, against what Bitcoin really did, whichever is true today. */
   optionRecord({ spec }) { const { implied_30_minus_real_30: gap } = this.volatility(), dear = gap >= 0; return { ...this.testOptions({ spec }), on_days_like_today: { days: `options ${dear ? 'dear' : 'cheap'} against Bitcoin’s real moves`, ...this.testOptions({ spec, when: dear ? { min_premium: 0 } : { max_premium: 0 } }) } }; }
   testOptions({ spec, when }) { return testStructure(this.vol, this.data.BTC, spec, when ?? {}); }
+  /** Every shape of option bet the desk knows, each opened on every past day with prices on record and held 30 days. And what insuring one Bitcoin costs today. */
+  optionBoard() {
+    const v = this.volatility(), swing = (x) => round(x * Math.sqrt(30 / 365), 1), put = { structure: 'long_put', days: 30, near_delta: 0.25, far_delta: 0.1 }, cover = this.structure(put), paid = this.testOptions({ spec: put });
+    const rows = this.structures().map((s) => { const r = this.testOptions({ spec: { structure: s.id, days: 30, near_delta: 0.4, far_delta: 0.15 } }); return { ...s, grade: r.grade, why: r.why, days: r.days_tested, from: r.from, won_pct: r.won_pct, average: r.average_result_pct_of_risk, first: r.first_half, second: r.second_half }; });
+    return { as_of: v.published_on, priced_move_pct: swing(v.terms.find((t) => t.days === 30).volatility), real_move_pct: swing(v.bitcoin_really_moved.last_30_days), rows, cover: { strike: cover.legs[0].strike, cost: cover.pays, spot: cover.spot, paid_pct: paid.won_pct, days: paid.days_tested } };
+  }
   structures() { return Object.entries(STRUCTURES).map(([id, x]) => ({ id, name: x.name, view: x.view })); }
 
   candles({ coin, days = 180 }) { const x = String(coin).toUpperCase(), b = this.data[x]; if (!b) throw new Error('unknown coin'); return { coin: x, name: this.names[x], bars: b.slice(-Math.min(730, days)).map((q) => [q.d, sig(q.o ?? q.c), sig(q.h ?? q.c), sig(q.l ?? q.c), sig(q.c), q.v]) }; }

@@ -97,7 +97,7 @@ export class Desk {
   }
   /** Goes over the strategy book again, and brings the evidence on calls that still wait for an answer in line with it. No AI is needed. */
   regrade(asOf = this.book.asOf) {
-    return (this.grading ??= (async () => { await this.book.renew(asOf, utc()); for (const c of this.state.calls) if (c.status === 'waiting' && /^T/.test(c.ref ?? '') && this.book.get(c.ref)) { c.evidence = brief(this.book.get(c.ref)); c.proof = c.evidence.grade_today ?? c.proof; } })().finally(() => { this.grading = null; }));
+    return (this.grading ??= (async () => { await this.book.renew(asOf, utc()); for (const c of this.state.calls) if (c.status === 'waiting' && /^T/.test(c.ref ?? '') && this.book.get(c.ref)) { c.evidence = brief(this.book.get(c.ref)); c.proof = c.evidence.grade_today ?? c.proof; if (['retired', 'against'].includes(c.proof)) { Object.assign(c, { status: 'missed', withdrawn: true, why_missed: 'The rule behind it no longer holds up, so he took it back before you answered.' }); this.changed(c); } } })().finally(() => { this.grading = null; }));
   }
   async score() { if (this.state.passed?.length) this.state.passed = (await this.market.call('follow', { calls: this.state.passed })).calls; const r = await this.market.call('follow', { calls: this.state.calls }); for (const c of r.calls) Object.assign(this.state.calls.find((x) => x.id === c.id), c); this.feed.tell({ refresh: true }); return r.news; }
   /** Coroner examines calls that ended since last time. Every lesson has to name the calls it comes from. */

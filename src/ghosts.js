@@ -1,6 +1,6 @@
 // The graveyard: what really became of past trades that started out looking like yours. Coins that later died are in it.
 // No model and no opinion here, only prices.
-import { roundTrip, sig, testRule, trade } from './lab.js';
+import { MEASURES, newest, roundTrip, sig, testRule, trade } from './lab.js';
 
 const round = (x, n = 1) => (Number.isFinite(x) ? Math.round(x * 10 ** n) / 10 ** n : null), mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, middle = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
 const FALL = [[5, 'within 5% of its 90-day high'], [20, '5 to 20% under its 90-day high'], [40, '20 to 40% under its 90-day high'], [65, '40 to 65% under its 90-day high'], [101, 'more than 65% under its 90-day high']], SWING = [[1.5, 'very calm, moving under 1.5% a day'], [2.5, 'calm, moving 1.5 to 2.5% a day'], [4, 'moving 2.5 to 4% a day'], [6, 'rough, moving 4 to 6% a day'], [Infinity, 'violent, moving over 6% a day']];
@@ -35,17 +35,32 @@ function tell(data, names, trades, lastDay) {
   };
 }
 
+/** The coin somebody means, by symbol or name. Any coin with prices will do, also one the desk would never buy. */
+function find(m, said) {
+  const x = String(said ?? '').trim(), up = x.toUpperCase(), low = x.toLowerCase(), names = Object.entries(m.names), s = m.data[up] ? up : (names.find(([, n]) => n.toLowerCase() === low) ?? names.find(([k, n]) => low.length > 3 && m.data[k] && n.toLowerCase().startsWith(low)))?.[0]; if (!s || !m.data[s]) throw new Error(`He has no prices for “${x}”. Try the symbol, like SOL or DOGE.`);
+  if (m.asOf && m.data[s].at(-1).d < m.asOf) throw new Error(`${m.names[s] ?? s} stopped trading in ${new Date(`${m.data[s].at(-1).d}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}. There is nothing left to buy.`); return s;
+}
+/** One condition of a rule against the coin as it stands today, and the price a high was set at. */
+function need(m, s, c) {
+  const b = m.data[c.of ?? s], v = c.measure === 'return_rank' ? rank(m, s, c.n) : MEASURES[c.measure] ? newest(Array.from({ length: 4 }, (_, k) => (b.length - 4 + k < 0 ? NaN : MEASURES[c.measure][1](b, b.length - 4 + k, c.n))), 3) : NaN, top = c.measure === 'from_high' ? Math.max(...b.slice(-c.n).map((q) => q.c)) : c.measure === 'vs_prior_high' ? Math.max(...b.slice(-c.n).map((q) => q.h ?? q.c)) : null;
+  return { ...c, now: round(v, 2), ok: Number.isFinite(v) && (c.op === '>' ? v > c.value : v < c.value), ...(top ? { top: sig(top) } : {}) };
+}
+function rank(m, s, n) { const r = (k) => MEASURES.return[1](m.data[k], m.data[k].length - 1, n), all = (m.now ?? Object.keys(m.data)).map(r).filter(Number.isFinite), me = r(s); return Number.isFinite(me) && all.length > 1 ? (100 * all.filter((x) => x < me).length) / (all.length - 1) : NaN; }
+
 /** Buying `coin` today, getting out `stop` % below, and holding `hold` days at most: what became of every past trade that looked the same on its first day. */
-export function lookalikes(m, { coin, stop = 15, hold = 30 }) {
-  const s = m.known(coin), exits = { stop_pct: +stop, target_pct: 1e6, hold_days: Math.round(+hold) }; if (!(exits.stop_pct >= 3 && exits.stop_pct <= 50)) throw new Error('The stop is 3 to 50%'); if (!(exits.hold_days >= 2 && exits.hold_days <= 180)) throw new Error('Hold it 2 to 180 days');
+export function lookalikes(m, { coin, stop = 15, hold = 30, rules = [] }) {
+  const s = find(m, coin), exits = { stop_pct: +stop, target_pct: 1e6, hold_days: Math.round(+hold) }; if (!(exits.stop_pct >= 3 && exits.stop_pct <= 50)) throw new Error('The stop is 3 to 50%'); if (!(exits.hold_days >= 2 && exits.hold_days <= 180)) throw new Error('Hold it 2 to 180 days');
   m.looks ??= looks(m.data); const me = m.looks[s].at(-1); if (!me) throw new Error(`${m.names[s] ?? s} has less than 200 days of prices. Nothing can be compared with it yet`);
-  const lastDay = m.asOf, find = (use) => { const out = []; for (const [c, b] of Object.entries(m.data)) { const l = m.looks[c]; for (let i = 200; i < b.length - 1; i++) { const x = l[i]; if (!x || b[i].m === false || use.some((k) => x[k] !== me[k])) continue; const t = trade(b, i, exits, lastDay); if (!t) break; out.push({ s: c, i, ...t }); i = t.out; } } return out; };
-  let use = [0, 1, 2, 3], trades = find(use); for (const without of [2, 1]) if (trades.length < 40) { use = use.filter((k) => k !== without); trades = find(use); } if (trades.length < 5) throw new Error('Too few past days looked like this one');
+  const lastDay = m.asOf, alike = (use) => { const out = []; for (const [c, b] of Object.entries(m.data)) { const l = m.looks[c]; for (let i = 200; i < b.length - 1; i++) { const x = l[i]; if (!x || b[i].m === false || use.some((k) => x[k] !== me[k])) continue; const t = trade(b, i, exits, lastDay); if (!t) break; out.push({ s: c, i, ...t }); i = t.out; } } return out; };
+  let use = [0, 1, 2, 3], trades = alike(use); for (const without of [2, 1]) if (trades.length < 40) { use = use.filter((k) => k !== without); trades = alike(use); } if (trades.length < 5) throw new Error('Too few past days looked like this one');
   trades.sort((a, b) => (m.data[a.s][a.i].d < m.data[b.s][b.i].d ? -1 : 1));
   const facts = [`${me[0] ? 'above' : 'below'} its 200-day average`, FALL[me[1]][1], SWING[me[2]][1], `with Bitcoin ${me[3] ? 'above' : 'below'} its own 200-day average`], r = tell(m.data, m.names, trades, lastDay), btc = m.data.BTC, on = Object.fromEntries(btc.map((x, i) => [x.d, i]));
   const beside = trades.map((t) => { const a = on[m.data[t.s][t.i].d], z = on[m.data[t.s][t.out].d]; return a >= 0 && z >= 0 ? (btc[z].c / btc[a].c - 1 - roundTrip) * 100 : null; }).filter(Number.isFinite);
+  const last = m.data[s], out = trades.filter((t) => t.how === 'stop'), day = (k) => last.at(-1 - k), daily = Array.from({ length: Math.min(60, last.length - 1) }, (_, k) => Math.abs(day(k).c / day(k + 1).c - 1) * 100);
+  // How many of those sold at the exit would have been worth more than they cost, had they been kept to the end.
+  const came = out.filter((t) => { const b = m.data[t.s], k = t.i + exits.hold_days; return k < b.length && b[k].c / b[t.i].c - 1 > roundTrip; }).length, today = { listed: !m.now || m.now.includes(s), stop_day: out.length ? middle(out.map((t) => t.out - t.i)) : null, came_back: came, daily_pct: round(mean(daily)), needs: rules.map((q) => ({ id: q.id, needs: q.conditions.map((c) => need(m, s, c)) })) };
   const verdict = r.average_pct <= 0 ? 'buried' : r.months < 12 || r.middle_pct <= 0 || r.average_pct <= mean(beside) ? 'doubtful' : 'breathing';
-  return { coin: s, name: m.names[s] ?? s, price: sig(m.data[s].at(-1).c), as_of: lastDay, stop: exits.stop_pct, hold: exits.hold_days, looks_like: use.map((k) => facts[k]), left_out: [0, 1, 2, 3].filter((k) => !use.includes(k)).map((k) => facts[k]), ...r, bitcoin_same_days_pct: round(mean(beside)), verdict };
+  return { coin: s, name: m.names[s] ?? s, price: sig(m.data[s].at(-1).c), as_of: lastDay, stop: exits.stop_pct, hold: exits.hold_days, looks_like: use.map((k) => facts[k]), left_out: [0, 1, 2, 3].filter((k) => !use.includes(k)).map((k) => facts[k]), ...r, bitcoin_same_days_pct: round(mean(beside)), verdict, ...today };
 }
 
 /** Every past trade under one of the desk's own rules, for the card of a call. */

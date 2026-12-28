@@ -6,7 +6,7 @@ You tell Mortimer what you want in your own words: "Bitcoin feels weak. Find me 
 
 You can step in while they work and it changes course. You can approve a trade, reject it or argue with it; if your argument holds, it cuts or withdraws the trade, and it remembers what you told it. Anything Settings can do, you can also just ask for.
 
-Visitors don't give orders, so they watch a real recorded run in four steps: he plans, they dig, they argue, the verdict. It is marked as recorded and sped up. They can also test a trade of their own.
+Visitors don't give orders, so they watch a real recorded run in four steps: he plans, they dig, they argue, the verdict. It is marked as recorded and sped up. They can also bring a trade of their own in plain words ("Should I buy Dogecoin for two months?"). Code, not a model, reads it, finds every past day that looked the same, and answers with the odds, the reasons against it and what would have to change first (`public/plain.js`, `src/ghosts.js`, `src/why.js`).
 
 ![A recorded run: five agents at work, each with what it is doing and what it found](docs/mortimer.jpg)
 
@@ -88,7 +88,7 @@ node scripts/build-market.mjs data     # once; downloads the market library
 node server.js                         # http://localhost:8080
 ```
 
-The owner's code is written to `data/owner-code` on the first start. Without it, a visitor can watch the shared shifts and test a rule on past prices, but can't give orders or cause any AI use.
+The owner's code is written to `data/owner-code` on the first start. Without it, a visitor can watch the shared shifts and test a rule on past prices, but can't give orders or cause any AI use. The owner can make a new code in Settings, which ends the old one and every device that used it.
 
 ```
 node scripts/ask.mjs "Are Bitcoin options too dear today?"
