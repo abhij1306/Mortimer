@@ -51,11 +51,11 @@ test('a call starts at the first close after the meeting and is scored after cos
 });
 test('the owner answers and guides; refused actions change nothing', () => {
   const s0 = { ...newState(), trades: [{ id: 'P1', status: 'waiting', answer: null }] }; let s = act(s0, 'reject', { id: 'P1', note: ' too  risky ' }); assert.equal(s.trades[0].note, 'too risky'); assert.equal(s0.trades[0].answer, null); s = act(act(s, 'undo', { id: 'P1' }), 'approve', { id: 'P1' }); assert.equal(s.trades[0].answer, 'approved'); s.trades[0].status = 'open';
-  assert.throws(() => act(s, 'undo', { id: 'P1' }), /already fixed/); assert.throws(() => act(s, 'approve', { id: 'P9' }), /no longer/); assert.throws(() => act(s, 'guide', { note: ' ' })); assert.throws(() => act(s, 'constructor', {}), /Unknown/); assert.throws(() => act(s, 'settings', { capital: 3 }));
+  assert.throws(() => act(s, 'undo', { id: 'P1' }), /already fixed/); assert.throws(() => act(s, 'approve', { id: 'P9' }), /no longer/); assert.throws(() => act(s, 'guide', { note: ' ' })); assert.throws(() => act(s, 'constructor', {}), /Unknown/); assert.throws(() => act(s, 'settings', { perTrade: 0.5 }));
 });
 test('what the owner did during a meeting is kept', () => {
   const before = act({ ...newState(), trades: [{ id: 'P9', status: 'waiting', answer: null }] }, 'guide', { note: 'one' }), after = structuredClone(before); after.guidance[0].learned = true; after.lessons.push({ id: 'L2', text: 'l', from: ['G1'] }); after.trades.push({ id: 'P3', status: 'waiting', answer: null }); after.next = 4;
-  const m = mergeMeeting(act(act(act(before, 'settings', { capital: 30_000 }), 'approve', { id: 'P9' }), 'guide', { note: 'two' }), after); assert.equal(m.settings.capital, 30_000); assert.equal(m.trades[0].answer, 'approved'); assert.equal(m.trades.length, 2); assert.deepEqual(m.guidance.map((g) => g.text), ['one', 'two']); assert.ok(m.guidance[0].learned); assert.equal(m.lessons.length, 1); const ids = [...m.guidance, ...m.lessons, ...m.trades].map((x) => x.id); assert.equal(new Set(ids).size, ids.length);
+  const m = mergeMeeting(act(act(act(before, 'settings', { perTrade: 0.02 }), 'approve', { id: 'P9' }), 'guide', { note: 'two' }), after); assert.equal(m.settings.perTrade, 0.02); assert.equal(m.trades[0].answer, 'approved'); assert.equal(m.trades.length, 2); assert.deepEqual(m.guidance.map((g) => g.text), ['one', 'two']); assert.ok(m.guidance[0].learned); assert.equal(m.lessons.length, 1); const ids = [...m.guidance, ...m.lessons, ...m.trades].map((x) => x.id); assert.equal(new Set(ids).size, ids.length);
 });
 
 // A stand-in model, for testing the plumbing only. The product has no such thing.

@@ -38,13 +38,20 @@ async function tryRule(given) {
   try { const r = await (queue = queue.then(run, run)); if (seen.size > 300) seen.delete(seen.keys().next().value); seen.set(key, r); return r; } finally { tests.waiting--; }
 }
 const hasMind = async () => { const c = await discover(); return !!(c.anthropic ?? c.claude ?? c.gemini); };
-/** What a visitor sees: the calls and their results, but none of the owner's own words. */
-const publicState = (s) => ({ trades: s.trades.map(({ note, ...t }) => t), lessons: s.lessons.filter((l) => !l.off && !l.from.some((x) => /^G/.test(x))), guidance: [], settings: { capital: s.settings.capital, perTrade: s.settings.perTrade } });
+/** What a visitor sees: the calls and their results, but none of the owner's own words, even where an agent repeats them. */
+const words = (t) => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [], runs = (t) => { const w = words(t); return w.length < 4 ? [w.join(' ')] : w.slice(3).map((_, i) => w.slice(i, i + 4).join(' ')); };
+const HINT = /\bguidance\b|\b[GP]\d+'s note|\bG\d+\b|\b(you|owner) (have )?(asked|told|said|wrote|prefer|want)/i;
+function forVisitors(v, s) {
+  const own = [...s.guidance.map((g) => g.text), ...s.trades.map((t) => t.note), ...s.lessons.filter((l) => isPrivate(l, s)).map((l) => l.text)].filter(Boolean).flatMap(runs).filter(Boolean), mine = (t) => { const w = ` ${words(t).join(' ')} `; return HINT.test(t) || own.some((r) => w.includes(` ${r} `)); };
+  const walk = (x) => (typeof x === 'string' ? (/^https?:\S+$/.test(x) || !mine(x) ? x : x.split(/(?<=[.!?])\s+/).filter((t) => !mine(t)).join(' ')) : Array.isArray(x) ? x.map(walk) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, k === 'used' ? [] : walk(y)])) : x);
+  return walk(v);
+}
+const isPrivate = (l, s) => l.from.some((x) => /^G/.test(x) || s.trades.some((t) => t.id === x && t.note));
+const publicState = (s) => ({ trades: s.trades.map(({ note, ...t }) => t), lessons: s.lessons.filter((l) => !l.off && !isPrivate(l, s)), guidance: [], settings: s.settings });
 const OPEN = {
-  async desk(_, owner) { const s = await load('desk.json', newState()); return { state: owner ? s : publicState(s), record: record(s.trades), meeting: hide(await load('last-meeting.json', null), owner), live, problem: owner ? problem : null, owner, mind: owner && await hasMind() }; },
+  async desk(_, owner) { const s = await load('desk.json', newState()), seen = { state: owner ? s : publicState(s), meeting: await load('last-meeting.json', null), live }; return { ...(owner ? seen : forVisitors(seen, s)), record: record(s.trades), problem: owner ? problem : null, owner, mind: owner && await hasMind() }; },
   try: ({ rule }) => tryRule(rule),
 };
-const hide = (m, owner) => (m && !owner ? { ...m, used: [], plans: m.plans.map((p) => ({ ...p, used: [] })) } : m);
 const OWNER = {
   do: ({ name, body = {} }) => alone(async () => { let s; try { s = act(await load('desk.json', newState()), name, { ...body, today: today() }); } catch (e) { throw bad(e.message); } await put('desk.json', s); return { state: s }; }),
   async meet() { if (!(await hasMind())) throw bad('The team has no AI model here yet'); return { live: meet() }; },

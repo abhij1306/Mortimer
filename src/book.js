@@ -7,7 +7,7 @@ export const ACTIONS = {
   undo(s, { id }) { answer(s, id, null); },
   guide(s, { note, today }) { const n = text(note); if (!n) throw new Error('Please write your guidance first'); s.guidance.push({ id: `G${s.next++}`, text: n, on: today }); },
   forget(s, { id }) { const g = [...s.guidance, ...s.lessons].find((x) => x.id === id); if (g) g.off = true; },
-  settings(s, { capital, perTrade }) { if (capital !== undefined) s.settings.capital = Math.round(num(capital, 'an account size of at least $500', 499)); if (perTrade !== undefined) { if (![0.005, 0.01, 0.02].includes(+perTrade)) throw new Error('Pick one of the three'); s.settings.perTrade = +perTrade; } },
+  settings(s, { perTrade }) { if (![0.005, 0.01, 0.02].includes(+perTrade)) throw new Error('Pick one of the three'); s.settings.perTrade = +perTrade; },
 };
 /** Applies one action to a copy, so a refused action changes nothing. */
 export function act(state, name, body) { if (!Object.hasOwn(ACTIONS, name)) throw new Error('Unknown action'); const s = structuredClone(state); ACTIONS[name](s, body); return s; }
