@@ -21,7 +21,7 @@ export class Twins {
   }
   async put(slice, documents) { if (!documents.length) return 0; const host = await this.open(); return (await this.send(`${host}/namespaces/${slice}/documents/upsert`, { documents }, { ms: 60_000, tries: 4 })).upserted_count; }
   /** Takes documents out of a slice for good. */
-  async drop(slice, filter) { const host = await this.open(); return this.send(`${host}/namespaces/${slice}/documents/delete`, { filter }, { tries: 3 }); }
+  async drop(slice, filter) { const host = await this.open(); return this.send(`${host}/namespaces/${slice}/documents/delete`, { filter }, { tries: 3 }).catch((e) => { if (/answered 404/.test(e.message)) return { matched_records: 0 }; throw e; }); } // a slice nobody has written to yet does not exist
   async search(slice, body) { const host = await this.open(), r = await this.send(`${host}/namespaces/${slice}/documents/search`, body); return (r.matches ?? r.result?.matches ?? []).map((m) => ({ id: m._id, close: m._score, ...m })); }
 
   /** The closest moments to one shape in one agent's slice. The filter runs before the ranking: nothing too recent, nothing far wilder or sleepier, and if asked, only coins that went on to die. */
