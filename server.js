@@ -4,6 +4,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { openClaude } from './src/agent/claude.js';
 import { CREW, ROSTER } from './src/agent/crew.js';
 import { left, pocket } from './src/agent/door.js';
@@ -20,11 +21,15 @@ import { METHOD } from './src/strategies.js';
 import { Faces } from './src/faces.js';
 import { offers } from './src/offer.js';
 import { Visitors } from './src/visitors.js';
+import { Door } from './src/game/door.js';
+import { Memory } from './src/game/memory.js';
+import { openTwins } from './src/twins.js';
 import { why } from './src/why.js';
 
 const DATA = process.env.DATA || 'data', PORT = +(process.env.PORT || 8080), bad = (m, code = 400) => Object.assign(new Error(m), { http: code }), today = () => new Date().toISOString().slice(0, 10), sha = (s) => createHash('sha256').update(String(s)).digest();
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 const FILES = new Set(['index.html', 'style.css', 'app.js', 'feed.js', 'views.js', 'charts.js', 'grave.js', 'plain.js', 'rule.js', 'terms.js', 'today.js', 'stage.js', 'show.js', 'deeds.js', 'talk.js', 'eyes.js', 'faces.js', 'school.js', 'eye.js', 'dom.js', 'fonts/shoulders.woff2', 'fonts/martian.woff2', 'fonts/archivo.woff2']);
+const GAME_FILES = new Set(['index.html', 'style.css', 'main.js', 'kit.js', 'city.js', 'rooms.js', 'sound.js', 'lib/three.js'].map((f) => `game/${f}`));
 await mkdir(DATA, { recursive: true });
 /** The owner's code is made once and kept in a file only this machine's user can read. */
 let CODE = process.env.OWNER_CODE || (await readFile(`${DATA}/owner-code`, 'utf8').then((s) => s.trim(), async () => { const c = randomBytes(12).toString('hex'); await writeFile(`${DATA}/owner-code`, c, { mode: 0o600 }); return c; }));
@@ -137,7 +142,18 @@ async function looked(v) { const asks = v.asks.length ? await market.call('since
 function record() {
   const s = desk.state, w = s.past?.value, best = kept(); return { what_i_am: 'An AI agent with a crew of AI specialists. I propose crypto trades to my owner, who decides. I never place orders and have no exchange account', answers_given_to_all_trades_brought_to_me_so_far: s.pulls, my_calls: s.calls.filter((c) => c.status !== 'withdrawn').slice(-8).map((c) => ({ buy: c.name, on: c.on, status: c.status, result_pct: c.result_pct ?? null })), rules_tested: desk.book.tries, rules_kept: best.map((t) => ({ rule: t.idea.split(':')[0], average_since_2025_pct: t.trial.since?.avg_net_pct, bitcoin_pct: t.trial.since?.bitcoin_pct })), ...(w ? { method_replayed: { from: w.from, made_pct: w.desk_pct, same_money_in_bitcoin_pct: w.fair?.same_money_in_bitcoin_pct, all_in_bitcoin_pct: w.bitcoin_pct, worst_fall_pct: w.desk_worst_fall_pct } } : {}), arguments_my_agents_had: (s.hearings ?? []).slice(-6).map((h) => ({ about: h.name, on: h.on, ruling: { bury: 'no', no: 'no' }[h.ruling] ?? h.ruling })), how_good_my_odds_were_on_old_questions: s.learned?.marks ? { score_meaning: '0 is no better than giving every coin the same odds, 100 is knowing the future', years_2023_and_2024: s.learned.marks.exam, since_2025: s.learned.marks.since } : null, what_i_learned_from_my_old_answers: (s.learned?.entries ?? []).slice(-3).map((e) => ({ on: e.on, title: e.title, wrong: e.wrong, change: e.change, result: e.result, kept: e.kept && !e.undone })), honest_summary: 'No proven edge over Bitcoin. What I do well is refusing bad trades and showing why', memory: 'I remember visitors only on their own device key. They can see and erase it' };
 }
+// ---- the casino ----
+let packed = null;
+/** Until the owner opens it to everyone, the game is there only for a browser that came in by its own link. */
+const TOKEN = await readFile(`${DATA}/game-link`, 'utf8').then((s) => s.trim(), async () => { const c = randomBytes(12).toString('hex'); await writeFile(`${DATA}/game-link`, c, { mode: 0o600 }); return c; }), GAME_OPEN = process.env.GAME === 'open' || (await readFile(`${DATA}/game-open`, 'utf8').then(() => true, () => false));
+const inside = (req) => GAME_OPEN || (/(?:^|;\s*)inside=([0-9a-f]{24})/.exec(req.headers.cookie ?? '')?.[1] ?? '') === TOKEN;
+const casino = new Door({ dir: DATA, purse: desk.purse, client: () => desk.client, limits: () => ({ visitors: desk.st.visitor_budget, day: desk.st.day_budget }), memory: () => (casino.mem ??= new Memory({ store: faces.twins })), awake: (on) => awake.set(on || !!desk.busy) });
+const GAME = {
+  home: (a, key) => casino.home(key), async teach(a, key) { await casino.players.teach(key, a.text); return casino.home(key); }, async unteach(a, key) { await casino.players.unteach(key, a.i); return casino.home(key); },
+  async again(a, key) { await casino.players.again(key); return casino.home(key); }, nod: (a, key) => casino.nod(key, a.text), tape: (a) => casino.tapes.read(String(a.id)),
+};
 const OPEN = {
+  async game(a, owner, who, me) { if (!Object.hasOwn(GAME, a.do)) throw bad('Not found', 404); await mind().catch(() => {}); return GAME[a.do](a, me.key()); },
   /** Anything a visitor says, understood and looked up by Mortimer himself, out of the visitors' money. Without that money the page falls back on plain reading by code. */
   async talk({ text, chat, on }, owner, who, me, emit) {
     const t = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 600); if (!t) throw bad('Say something first'); await mind(); const d = desk.state.door?.day === today() ? desk.state.door : (desk.state.door = { day: today(), by: {} }), k = `t${who}`, n = d.by[k] ?? 0;
@@ -231,13 +247,20 @@ createServer(async (req, res) => {
       if (req.method !== 'POST' || !/^application\/json/.test(req.headers['content-type'] ?? '')) return send(405, { error: 'Not allowed' }); const site = req.headers['sec-fetch-site']; if (site && site !== 'same-origin') return send(403, { error: 'Not allowed from another site' }); const b = await body(req);
       if (name === 'enter') { if (!enter(b.code)) return send(401, { error: 'That is not the code' }); return send(200, { ok: true }, { 'set-cookie': `desk=${PASS}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000${req.headers['x-forwarded-proto'] === 'https' || process.env.SECURE ? '; Secure' : ''}` }); }
       if (name === 'leave') return send(200, {}, { 'set-cookie': 'desk=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0' });
-      const mine = Object.hasOwn(OWNER, name); if (!mine && !Object.hasOwn(OPEN, name)) return send(404, { error: 'Not found' }); const owner = isOwner(req); if (mine && !owner) return send(401, { error: 'Only the owner can do that' });
+      const mine = Object.hasOwn(OWNER, name); if (!mine && name !== 'night' && !Object.hasOwn(OPEN, name)) return send(404, { error: 'Not found' }); const owner = isOwner(req); if (mine && !owner) return send(401, { error: 'Only the owner can do that' });
       const own = /(?:^|;\s*)me=([0-9a-f]{32})/.exec(req.headers.cookie ?? '')?.[1], more = {}, crumb = (v, age) => { more['set-cookie'] = `me=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${req.headers['x-forwarded-proto'] === 'https' || process.env.SECURE ? '; Secure' : ''}`; }, me = { known: !!own, key: () => (me.now ??= own ?? Visitors.key(), crumb(me.now, 5_184_000), me.now), drop: () => crumb('', 0) }, who = createHmac('sha256', SALT).update(from(req)).digest('hex').slice(0, 16);
+      if (['game', 'night'].includes(name) && !inside(req)) return send(404, { error: 'Not found' });
+      if (name === 'night') {
+        const key = me.key(); await mind().catch(() => {}); res.writeHead(200, { ...head, ...more, 'content-type': 'application/x-ndjson', 'x-accel-buffering': 'no' }); const line = (x) => res.write(`${JSON.stringify(x)}\n`), beat = setInterval(() => line({ type: 'beat' }), 15_000), { id } = await casino.players.read(key); res.on('close', () => { clearInterval(beat); casino.leave(id, line); });
+        try { await casino.play(key, { buyin: b.buyin, ours: owner, tape: b.tape === true }, line); } catch (e) { if (!e.http) console.error(e); line({ type: 'broke', error: e.http ? e.message : 'The lights went out. Nothing was lost.' }); } clearInterval(beat); return res.end();
+      }
       // An answer that takes a few seconds is sent in lines, so the page can show what he is looking up.
       if (name === 'talk') { me.key(); res.writeHead(200, { ...head, ...more, 'content-type': 'application/x-ndjson', 'x-accel-buffering': 'no' }); const line = (x) => res.write(`${JSON.stringify(x)}\n`); try { line({ done: await OPEN.talk(b, owner, who, me, (step) => line({ step })) }); } catch (e) { if (!e.http) console.error(e); line({ error: e.http ? e.message : 'Something went wrong on the desk' }); } return res.end(); }
       try { const r = await (mine ? OWNER : OPEN)[name](b, owner, who, me); return send(200, r, more); } catch (e) { if (e instanceof TypeError || e instanceof RangeError) throw e; return send(e.http ?? 400, { error: e.message }); }
     }
+    // One click on the private link lets this browser in. `out` shows the page as everybody else sees it.
+    if (p === `/in/${TOKEN}` || p === '/out') { res.writeHead(302, { ...head, location: '/', 'set-cookie': `inside=${p === '/out' ? '' : TOKEN}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${p === '/out' ? 0 : 2592000}${req.headers['x-forwarded-proto'] === 'https' || process.env.SECURE ? '; Secure' : ''}` }); return res.end(); }
     if (p === '/robots.txt') { res.writeHead(200, { ...head, 'content-type': 'text/plain' }); return res.end('User-agent: *\nDisallow: /api/\n'); }
-    const f = p === '/' ? 'index.html' : p.slice(1); if (!FILES.has(f)) return send(404, { error: 'Not found' }); const b = await readFile(new URL(`public/${f}`, import.meta.url)); res.writeHead(200, { ...head, 'content-type': TYPES[extname(f)], ...(f.startsWith('fonts/') ? { 'cache-control': 'public, max-age=31536000, immutable' } : {}) }); res.end(b);
+    const game = inside(req), f = p === '/' ? (game ? 'game/index.html' : 'index.html') : p.slice(1); if (!FILES.has(f) && !(game && GAME_FILES.has(f))) return send(404, { error: 'Not found' }); const zip = f === 'game/lib/three.js' && /\bgzip\b/.test(req.headers['accept-encoding'] ?? ''), b = zip ? (packed ??= gzipSync(await readFile(new URL(`public/${f}`, import.meta.url)))) : await readFile(new URL(`public/${f}`, import.meta.url)); res.writeHead(200, { ...head, ...(zip ? { 'content-encoding': 'gzip', vary: 'accept-encoding' } : {}), 'content-type': TYPES[extname(f)], ...(/^(fonts|game\/lib)\//.test(f) ? { 'cache-control': 'public, max-age=31536000, immutable' } : {}) }); res.end(b);
   } catch (e) { if (!e.http) console.error(e); if (res.headersSent) return res.end(); send(e.http ?? 500, { error: e.http ? e.message : 'Something went wrong on the desk' }); }
 }).listen(PORT, '0.0.0.0', () => console.log(`The desk is open on ${PORT}`));
