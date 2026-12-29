@@ -76,6 +76,8 @@ export class Climb {
   }
   // ---- the board ----
   board() { return readFile(`${this.root}/climbers.json`, 'utf8').then(JSON.parse, () => []); }
+  /** Takes one climber off the board. */
+  strike(id) { return (this.boardLine = this.boardLine.catch(() => {}).then(async () => { const b = await this.board(); if (b.some((x) => x.id === id)) { await writeFile(`${this.root}/climbers.json.new`, JSON.stringify(b.filter((x) => x.id !== id))); await rename(`${this.root}/climbers.json.new`, `${this.root}/climbers.json`); } })); }
   post(p, ours) { if (ours) return; const row = { id: p.id, name: p.name, doors: p.wins.length, lives: p.life, chips: p.chips, freed: p.freed, on: today() }; return (this.boardLine = this.boardLine.catch(() => {}).then(async () => { const b = await this.board(), old = b.find((x) => x.id === p.id), better = !old || row.doors > old.doors || (row.doors === old.doors && (row.lives < old.lives || (row.lives === old.lives && row.chips > old.chips))); if (!better) return; const all = [...b.filter((x) => x.id !== p.id), row].sort((x, y) => y.doors - x.doors || x.lives - y.lives || y.chips - x.chips); await writeFile(`${this.root}/climbers.json.new`, JSON.stringify(all.slice(0, 300))); await rename(`${this.root}/climbers.json.new`, `${this.root}/climbers.json`); })); }
 }
 /** What each rival will remember of this game: facts put into words by code, and the words he really said to them. */
@@ -123,5 +125,5 @@ const ACTS = {
   async drink(c, id) { return c.view(await c.change(id, (p) => { if (p.water >= WATER) throw bad('You can’t carry more water'); if (p.chips < BOTTLE) throw bad(`A bottle costs ${BOTTLE} chips`); p.chips -= BOTTLE; p.water++; return p; })); },
   /** Down the hatch and up again. The rivals keep their memories. */
   async again(c, id) { return c.view(await c.change(id, (p) => { Object.assign(p, { life: 1, level: 0, water: WATER, chips: 0, wins: [], play: null, freed: false, tries: {} }); return p; })); },
-  async forget(c, id) { const m = c.memory(); if (m?.drop) await Promise.all(Object.keys(RIVALS).map((who) => m.drop(`rival-${who}`, { bunker: { $eq: id.slice(0, 16) } }))).catch((e) => { console.error('Forgetting:', e.message); throw bad('They won’t let go of it yet. Try again in a minute.', 503); }); return c.view(await c.change(id, (p) => { for (const k of Object.keys(p)) delete p[k]; Object.assign(p, c.fresh(id)); return p; })); },
+  async forget(c, id) { const m = c.memory(); if (m?.drop) await Promise.all(Object.keys(RIVALS).map((who) => m.drop(`rival-${who}`, { bunker: { $eq: id.slice(0, 16) } }))).catch((e) => { console.error('Forgetting:', e.message); throw bad('They won’t let go of it yet. Try again in a minute.', 503); }); await c.strike(id); return c.view(await c.change(id, (p) => { for (const k of Object.keys(p)) delete p[k]; Object.assign(p, c.fresh(id)); return p; })); },
 };
