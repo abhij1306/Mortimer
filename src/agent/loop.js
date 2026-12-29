@@ -40,7 +40,7 @@ export async function runAgent({ client, purse, perDay, model, effort = 'medium'
       s.on('text', (d) => emit({ type: 'words', delta: d })); r = await s.finalMessage();
     } catch (e) { if (signal?.aborted) throw new Stopped('Stopped by the owner.', 'stopped'); if (go > 1 || e instanceof Anthropic.APIError && !(e instanceof Anthropic.APIConnectionError)) throw explain(e); console.error('Claude, trying once more:', e.message); await new Promise((ok) => setTimeout(ok, RETRY)); } // a line that dropped halfway is asked again; an answer that says no is not
     const usd = priceOf(r.usage, model); spent.usd += usd; spent.calls++; await purse.add(usd); emit({ type: 'spent', usd });
-    if (r.stop_reason === 'refusal') throw new Stopped('Claude declined to answer this one.'); if (r.stop_reason === 'max_tokens') throw new Stopped('The answer was cut off for being too long.');
+    if (r.stop_reason === 'refusal') throw new Stopped(`Claude declined to answer this one.${r.stop_details?.category ? ` (${r.stop_details.category})` : ''}`); if (r.stop_reason === 'max_tokens') throw new Stopped('The answer was cut off for being too long.');
     messages.push({ role: 'assistant', content: r.content });
     for (const b of r.content) {
       if (b.type === 'thinking' && b.thinking?.trim()) emit({ type: 'note', text: b.thinking.trim() });
