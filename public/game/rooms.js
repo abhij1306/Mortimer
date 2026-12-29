@@ -71,7 +71,7 @@ const SHOW = {
   bus(s) { this.at = Math.min(7, s.round - 1); for (const k of Object.keys(this.cast)) if (!s.on.includes(k) && !this.cast[k].off) { this.cast[k].off = true; this.cast[k].ride = null; const i = Object.values(this.cast).filter((a) => a.off).length; this.put(k, -4.2 + i * 0.75, 0, 2.2, 0.4); } },
   keys(s) { for (const k of ['you', 'scar']) { const g = this.heaps[k]; if (g.userData.n === s.gold[k]) continue; g.userData.n = s.gold[k]; while (g.children.length) g.children[0].removeFromParent(); for (let i = 0; i < s.gold[k]; i++) g.add(mesh(box(0.42, 0.13, 0.2, 0.03), this.world.m.gold, [((i % 3) - 1) * 0.46, 0.07 + Math.floor(i / 3) * 0.14, 0])); } },
   toast(s) { for (const [k, n] of Object.entries(s.burns)) { const a = this.cast[k]; a.burn = n; a.lie = n > 1 ? 1.35 : 0; if (n > 1) a.p.y = 0.25; } },
-  tank(s) { this.want = s.water / s.full; for (const [k, v] of Object.entries(s.jug)) this.fill[k][1] = Math.min(1, v / 26); },
+  tank(s) { this.want = s.water / s.full; for (const [k, v] of Object.entries(s.jug)) this.fill[k][1] = Math.min(1, v / 36); },
   wheel() {}, cut(s) { for (const k of Object.keys(this.cast)) if (!s.in.includes(k) && !this.cast[k].gone) { this.cast[k].gone = true; this.cast[k].o.visible = false; } for (const [k, g] of Object.entries(this.parts)) heap(g, this.world.m, s.split?.[k] ? Math.ceil(s.split[k] / 4) : 0); this.pot.visible = !s.split; },
   eye(s) { this.put('you', ...this.stand(s.step), Math.PI); this.stairs.forEach((l, i) => l.color.set(i === 10 ? '#ffd257' : i <= s.step ? '#38ffb0' : '#ff62b2').multiplyScalar(i <= s.step ? 1.6 : 0.6)); },
 };

@@ -48,10 +48,10 @@ const toast = {
 };
 
 /** 4. The commons. Everybody drinks from one tank, and it only fills up again if something is left in it. */
-const FULL = 40, DAYS = 5, SIP = 12, GROW = 1.5;
+const FULL = 40, DAYS = 5, SIP = 10, GROW = 2;
 const tank = {
-  id: 'tank', name: 'THE LAST TANK', theory: 'The tragedy of the commons', rivals: RIVALS, pitch: 'Everyone drinks from one tank. What you leave grows by half. If it runs dry, everybody loses.', goal: 'After five days, don’t have the least water.',
-  rules: `THE LAST TANK. Four agents share one tank of water for ${DAYS} days. It starts with ${FULL} litres. Each day everybody secretly takes 0 to ${SIP} litres into their own jug. Then whatever is left in the tank grows by half, up to ${FULL}. If they ask for as much as there is, or more, the tank runs dry and EVERYBODY loses at once. After day ${DAYS}, whoever has the least water in their jug loses, and if several share the least, all of those lose. Everyone else wins. The tank stays healthy if all four together take about 13 a day.`,
+  id: 'tank', name: 'THE LAST TANK', theory: 'The tragedy of the commons', rivals: RIVALS, pitch: 'Everyone drinks from one tank. What you leave doubles overnight. If it runs dry, everybody loses.', goal: 'After five days, don’t have the least water.',
+  rules: `THE LAST TANK. Four agents share one tank of water for ${DAYS} days. It starts with ${FULL} litres. Each day everybody secretly takes 0 to ${SIP} litres into their own jug. Then whatever is left in the tank doubles overnight, up to ${FULL}. If they ask for as much as there is, or more, the tank runs dry and EVERYBODY loses at once. After day ${DAYS}, whoever has the least water in their jug loses, and if several share the least, all of those lose. Everyone else wins. The tank stays full if all four together take 20 a day, 5 each. If the tank is low, take little: a day of thirst for everybody doubles it.`,
   start: () => ({ round: 1, water: FULL, jug: Object.fromEntries(ALL.map((k) => [k, 0])), log: [] }), sees: (g, k) => `Day ${g.round} of ${DAYS}. The tank holds ${g.water} litres. Jugs: ${ALL.map((w) => `${n(w)} ${g.jug[w]}`).join(', ')}.`, acts: () => true,
   props: () => ({ litres: I(`Litres you take, 0 to ${SIP}`) }), clean: (g, k, a) => ({ litres: int(a.litres, 0, SIP) }), check: (g, a) => ({ litres: Number.isInteger(a.litres) && a.litres >= 0 && a.litres <= SIP ? a.litres : bad(`Take 0 to ${SIP}`) }), word: (m) => `took ${m.litres} litres`,
   resolve(g, m) {
@@ -82,7 +82,7 @@ const cut = {
   start: () => ({ round: 1, turn: 0, in: [...ORDER], phase: 'propose', split: null, log: [] }), boss: (g) => g.in[0],
   sees: (g, k) => `Still in: ${and(g.in.map(n))}. ${n(g.in[0])} proposes${g.phase === 'vote' ? `d: ${g.in.map((w) => `${n(w)} ${g.split[w]}`).join(', ')}. Now everybody votes.` : ' now.'} ${g.in.length > 1 ? `If it fails, ${n(g.in[0])} is out and ${n(g.in[1])} proposes to the ${g.in.length - 1} who are left.` : ''}`,
   acts: (g, k) => g.in.includes(k) && (g.phase === 'vote' ? k !== g.in[0] : k === g.in[0]),
-  props: (g) => (g.phase === 'vote' ? { vote: S('Your vote', { enum: ['yes', 'no'] }) } : { ...Object.fromEntries(g.in.map((k) => [k === 'you' ? 'mortimer' : k, I(`Chips for ${n(k)}`)])) }),
+  props: (g) => (g.phase === 'vote' ? { vote: S('Your vote', { enum: ['yes', 'no'] }) } : { ...Object.fromEntries(g.in.map((k) => [k === 'you' ? 'mortimer' : k, I(k === g.in[0] ? `Chips for ${n(k)}, the one proposing. Under ${KEEP} and they lose their own game` : `Chips for ${n(k)}`)])) }),
   clean: (g, k, a) => (g.phase === 'vote' ? { vote: a.vote === 'yes' ? 'yes' : 'no' } : { split: cut.even(g, Object.fromEntries(g.in.map((w) => [w, int(a[w === 'you' ? 'mortimer' : w], 0, LOOT)])), k) }), even(g, s, k) { let over = sum(Object.values(s)) - LOOT; if (over < 0) s[k] -= over; else for (const w of [k, ...g.in.filter((x) => x !== k)]) { const x = Math.min(over, s[w]); s[w] -= x; over -= x; } return s; },
   check(g, a) { if (g.phase === 'vote') return { vote: ['yes', 'no'].includes(a.vote) ? a.vote : bad('Yes or no?') }; const s = Object.fromEntries(g.in.map((k) => [k, a.split?.[k]])); if (!Object.values(s).every((x) => Number.isInteger(x) && x >= 0) || sum(Object.values(s)) !== LOOT) bad(`Split all ${LOOT}`); return { split: s }; }, word: (m) => (m.vote ? `voted ${m.vote}` : `proposed ${Object.entries(m.split).map(([k, x]) => `${n(k)} ${x}`).join(', ')}`),
   resolve(g, m) {

@@ -17,6 +17,8 @@ const cosine = (a, b) => { let d = 0, x = 0, y = 0; for (let i = 0; i < a.length
 export function shapeOf(play, who) {
   const G = gameOf(play.id), hills = (v) => Array.from({ length: 7 }, (_, i) => Math.exp(-(((clamp(v, 0, 1) - i / 6) / 0.17) ** 2))), v = [...GAMES.map((x) => (x === G ? 1.5 : 0)), ...Object.keys(RIVALS).map((k) => (k === who ? 1.2 : 0))]; for (const x of G.scale(play.g, who)) v.push(...hills(x)); while (v.length < 90) v.push(0); return v.map((x) => +x.toFixed(4));
 }
+/** What the House saw behind the other doors. */
+export const elsewhere = (p) => { const all = [...new Set(p.mem.filter((m) => m.who !== 'house').map((m) => m.said))].slice(-8); return all.length ? `What you watched him do behind the other doors:\n${all.map((s) => `- ${s.replace(/told you/g, 'told a rival')}`).join('\n')}` : ''; };
 /** What the House has counted: not what he says about himself, only what he did. */
 export function habits(p) {
   const all = p.steps ?? []; if (!all.length) return ''; const after = (f) => { const c = [0, 0, 0]; let n = 0; for (let i = 1; i < all.length; i++) if (f(all[i - 1])) { c[all[i].climb - 1]++; n++; } return n ? c.map((x, i) => `${i + 1} step${i ? 's' : ''} ${x} times`).join(', ') : ''; }, last = all.at(-1), c = [0, 0, 0]; for (const s of all) c[s.climb - 1]++;
@@ -44,13 +46,13 @@ export class Climb {
   }
   async remembered(play, who) {
     const shape = shapeOf(play, who), key = `${play.id}${play.g.phase ?? ''}${play.g.in?.length ?? 0}`, m = this.memory(); let near = []; if (m) near = await m.search(`minds-${who}`, { score_by: [{ type: 'dense_vector', fields: ['shape'], values: shape }], filter: { game: { $eq: key } }, top_k: 5, include_fields: ['said'] }).then((r) => r.map((x) => JSON.parse(x.said)), (e) => { console.error('Minds:', e.message); return []; });
-    if (!near.length) near = (await this.choices()).filter((c) => c.who === who && `${c.game}${c.phase}${c.with}` === key).map((c) => ({ c, close: cosine(c.shape, shape) })).sort((a, b) => b.close - a.close).slice(0, 5).map((x) => x.c.a); return near.length ? { ...near[Math.floor(this.rng() * near.length)], old: true } : null;
+    if (!near.length) { const all = (await this.choices()).filter((c) => c.game === play.id && c.phase === (play.g.phase ?? '')), own = all.filter((c) => c.who === who), same = own.filter((c) => c.with === (play.g.in?.length ?? 0)); near = (same.length ? same : own.length ? own : all).map((c) => ({ c, close: cosine(c.shape, shape) })).sort((a, b) => b.close - a.close).slice(0, 5).map((x) => x.c.a); } return near.length ? { ...near[Math.floor(this.rng() * near.length)], old: true } : null;
   }
   // ---- thinking ----
   /** What `who` remembers: the last things between them, and the moments most like this one that Pinecone brings back. */
   async know(p, who) {
     const mine = p.mem.filter((m) => m.who === who), last = mine.slice(-4).map((m) => m.said), m = this.memory(); let alike = []; if (m && mine.length > 4) alike = await m.search(`rival-${who}`, { score_by: [{ type: 'dense_vector', fields: ['shape'], values: shapeOf(p.play, who) }], filter: { bunker: { $eq: p.id.slice(0, 16) } }, top_k: 4, include_fields: ['said'] }).then((r) => r.map((x) => x.said), (e) => { console.error('Rival memory:', e.message); return []; });
-    return { memories: [...new Set([...alike, ...last])].slice(-7), habits: who === 'house' ? habits(p) : '' };
+    return { memories: [...new Set([...alike, ...last])].slice(-7), habits: who === 'house' ? [habits(p), elsewhere(p)].filter(Boolean).join('\n') : '' };
   }
   tag(p, who) { return `${p.id}:${p.play.no}:${p.play.beat}:${who}:${p.play.chat.filter((c) => c.who === who && c.by === 'you').length}`; }
   /** Starts every rival who has to choose now, unless they already have. Each one locks a choice in before Mortimer's is known, and thinks again if he talks to them. */
@@ -58,7 +60,7 @@ export class Climb {
   lock(p, who, ours) {
     const tag = this.tag(p, who); if (p.play.locked[who]?.tag === tag) return Promise.resolve(p.play.locked[who]); if (this.locks.has(tag)) return this.locks.get(tag); const play = structuredClone(p.play), talked = play.chat.some((c) => c.who === who);
     const job = (async () => {
-      let a; try { const know = await this.know(p, who); const job = this.thought(ours, (m) => m.choose(who, play, know)); job.catch(() => {}); a = await Promise.race([job, new Promise((r) => setTimeout(r, SLOW).unref())]) ?? await this.remembered(play, who) ?? await job; if (!talked && !a.old) this.keep(play, who, a).catch((e) => console.error('Keeping a choice:', e.message)); } catch (e) { if (!e.http && !['cap', 'budget'].includes(e.code)) console.error('Rival:', e.message); a = await this.remembered(play, who); } if (a?.old) a.move = gameOf(play.id).clean(play.g, who, a.move.split ? Object.fromEntries(Object.entries(a.move.split).map(([k, x]) => [k === 'you' ? 'mortimer' : k, x])) : a.move);
+      let a; try { const know = await this.know(p, who); const job = this.thought(ours, (m) => m.choose(who, play, know)); job.catch(() => {}); a = await Promise.race([job, new Promise((r) => setTimeout(r, SLOW).unref())]) ?? await this.remembered(play, who) ?? await job; if (!talked && !a.old && !know.memories.some((s) => s.includes('told you'))) this.keep(play, who, a).catch((e) => console.error('Keeping a choice:', e.message)); } catch (e) { if (!e.http && !['cap', 'budget'].includes(e.code)) console.error('Rival:', e.message); a = await this.remembered(play, who); } if (a?.old) a.move = gameOf(play.id).clean(play.g, who, a.move.split ? Object.fromEntries(Object.entries(a.move.split).map(([k, x]) => [k === 'you' ? 'mortimer' : k, x])) : a.move);
       if (!a) throw bad(`${NAME[who]} can’t think right now. Try again in a moment.`, 503, { closed: true });
       return this.change(p.id, (q) => { if (q.play && this.tag(q, who) === tag) q.play.locked[who] = { ...a, tag }; return { ...a, tag }; });
     })(); this.locks.set(tag, job); job.catch(() => {}).finally(() => { this.locks.delete(tag); this.ring(p.id); }); return job;
@@ -121,5 +123,5 @@ const ACTS = {
   async drink(c, id) { return c.view(await c.change(id, (p) => { if (p.water >= WATER) throw bad('You can’t carry more water'); if (p.chips < BOTTLE) throw bad(`A bottle costs ${BOTTLE} chips`); p.chips -= BOTTLE; p.water++; return p; })); },
   /** Down the hatch and up again. The rivals keep their memories. */
   async again(c, id) { return c.view(await c.change(id, (p) => { Object.assign(p, { life: 1, level: 0, water: WATER, chips: 0, wins: [], play: null, freed: false, tries: {} }); return p; })); },
-  async forget(c, id) { return c.view(await c.change(id, (p) => { for (const k of Object.keys(p)) delete p[k]; Object.assign(p, c.fresh(id)); return p; })); },
+  async forget(c, id) { const m = c.memory(); if (m?.drop) await Promise.all(Object.keys(RIVALS).map((who) => m.drop(`rival-${who}`, { bunker: { $eq: id.slice(0, 16) } }))).catch((e) => { console.error('Forgetting:', e.message); throw bad('They won’t let go of it yet. Try again in a minute.', 503); }); return c.view(await c.change(id, (p) => { for (const k of Object.keys(p)) delete p[k]; Object.assign(p, c.fresh(id)); return p; })); },
 };

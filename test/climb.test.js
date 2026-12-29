@@ -45,3 +45,7 @@ test('the House counts what he does on its steps', () => { const t = habits({ st
 test('every moment has a shape of the right size', () => { for (const G of GAMES) assert.equal(shapeOf({ id: G.id, g: G.start() }, G.rivals[0]).length, 90); });
 test('speech stays whole and plain', () => { assert.equal(tidy('Fine! Go — now 🎰'), 'Fine. Go, now'); assert.equal(tidy('nothing'), ''); });
 test('two presses at once count once', async () => { const o = await open(); await o.act({ do: 'arrive', level: 0 }); const r = await Promise.allSettled([o.act({ do: 'move', beat: 1, move: 'stay' }), o.act({ do: 'move', beat: 1, move: 'stay' })]); assert.equal(r.filter((x) => x.status === 'fulfilled').length, 1); assert.equal((await o.act({ do: 'home' })).play.beat, 2); });
+test('forgetting takes the memories out of every slice, and fails out loud when it can’t', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'climb-')), gone = []; let down = false; const c = new Climb({ dir, purse: new Purse(join(dir, 'purse.json')), client: () => null, limits: () => ({}), memory: () => ({ drop: async (s, f) => { if (down) throw new Error('down'); gone.push([s, f.bunker.$eq]); } }) }), key = 'b'.repeat(32);
+  await c.act(key, { do: 'home' }); await c.act(key, { do: 'forget' }); assert.deepEqual(gone.map((g) => g[0]).sort(), ['rival-fallout', 'rival-house', 'rival-scar', 'rival-vulture']); assert.equal(new Set(gone.map((g) => g[1])).size, 1); assert.equal(gone[0][1].length, 16); down = true; await assert.rejects(c.act(key, { do: 'forget' }), /let go/);
+});
