@@ -4,10 +4,10 @@ import * as S from '../src/world/shift.js'
 
 const bell = (s) => Math.sqrt(-2 * Math.log(s.roll() + 1e-9)) * Math.cos(6.283 * s.roll())
 /** Somebody who plays a little better than even, over many cities. */
-function lives(p, n = 1500, nights = 5) {
+function lives(p, n = 1500, nights = 5, city = 'mumbai') {
   const cover = [], end = []
   for (let i = 0; i < n; i++) {
-    const s = S.begin(i * 31 + 7)
+    const s = S.begin(i * 31 + 7, city)
     for (let d = 0; d < nights; d++) {
       const was = s.rc; S.leave(s, { mods: p.mods || [] })
       const walk = () => { const w = S.take(s, p.way) || S.take(s, 'alley'); S.cross(s, { coins: w.coins, kala: w.kala, caught: [0, 1, 2].filter(() => s.roll() < w.danger / 2.2).length }) }
@@ -26,6 +26,7 @@ function lives(p, n = 1500, nights = 5) {
 test('safe and honest covers 75 to 85 percent of the tax, and breaking rules pays more', () => {
   const honest = lives({ way: 'corridor', tables: 1 }), crooked = lives({ way: 'alley', tables: 3, mods: ['delay'] })
   assert.ok(honest.cover > 0.75 && honest.cover < 0.85, `honest covers ${honest.cover}`)
+  const delhi = lives({ way: 'corridor', tables: 1 }, 1500, 5, 'delhi'); assert.ok(delhi.cover > 0.75 && delhi.cover < 0.85, `Delhi covers ${delhi.cover}`)
   assert.ok(honest.end < 300 && crooked.end > honest.end + 400, `${honest.end} ${crooked.end}`)
 })
 test('greed multiplies winnings only, and the cut spares the buy-in', () => {

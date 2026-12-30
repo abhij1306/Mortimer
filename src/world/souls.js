@@ -6,8 +6,8 @@ import { openTwins } from '../twins.js'
 export const SLICE = 'souls', TAKE = 9, PRIZE = 25
 /** The choices it bets on, and what people can do. */
 export const KINDS = { road: ['high', 'low'], meet: ['share', 'rob', 'walk'], buy: ['quarter', 'half', 'all'], again: ['stay', 'leave'] }
-export const DID = { road: { high: 'paid for the skywalk', low: 'took the free road below' }, meet: { share: 'shared with Vulture', rob: 'robbed Vulture', walk: 'walked past Vulture' }, buy: { quarter: 'bought in with a quarter', half: 'bought in with half', all: 'bought in with everything' }, again: { stay: 'sat down at one more table', leave: 'took the money and left' } }
-const ALL = Object.entries(KINDS).flatMap(([k, l]) => l.map((c) => [k, c])), soft = Math.tanh, GAME = { market: 'the exchange', jack: 'blackjack', poker: 'poker', wheel: 'roulette' }
+export const DID = { road: { high: 'paid for the high road', low: 'took the free road below' }, meet: { share: 'shared with Vulture', rob: 'robbed Vulture', walk: 'walked past Vulture' }, buy: { quarter: 'bought in with a quarter', half: 'bought in with half', all: 'bought in with everything' }, again: { stay: 'sat down at one more table', leave: 'took the money and left' } }
+const ALL = Object.entries(KINDS).flatMap(([k, l]) => l.map((c) => [k, c])), soft = Math.tanh, GAME = { market: 'the exchange', jack: 'blackjack', poker: 'poker', wheel: 'roulette', auction: 'the auction' }
 
 /** Thirty numbers for how somebody chooses: each choice over all, after a loss, and after a win. Nothing seen is nothing said. */
 function habits(deeds) {

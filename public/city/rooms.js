@@ -1,15 +1,15 @@
 // Through his eyes: one renderer for the rooms, and one last pass that dirties the picture.
 import * as T from '/lib/three.js';
 import { small, textures } from '/city/make.js';
-import { Jack, Market, Poker, Wheel } from '/city/eyes.js';
+import { Auction, Jack, Market, Poker, Wheel } from '/city/eyes.js';
 
-const ROOMS = { market: Market, jack: Jack, poker: Poker, wheel: Wheel }, tall = innerHeight > innerWidth * 1.05;
+const ROOMS = { market: Market, jack: Jack, poker: Poker, wheel: Wheel, auction: Auction }, tall = innerHeight > innerWidth * 1.05;
 export async function rooms(host) {
   await Promise.all(['800 20px Shoulders', '20px Martian', '600 20px Archivo'].map((f) => document.fonts.load(f)));
   const gl = new T.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' }); let ratio = Math.min(devicePixelRatio, small ? 1.6 : 1.75); gl.setPixelRatio(ratio); gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.toneMapping = T.ACESFilmicToneMapping; host.append(gl.domElement); textures();
   const env = (colors) => { const e = new T.Scene(); e.background = new T.Color('#0b080c'); colors.forEach((c, i) => { const a = (i / colors.length) * 6.28, m = new T.Mesh(new T.PlaneGeometry(5, 2.4), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(5), side: T.DoubleSide })); m.position.set(Math.cos(a) * 6, 1.8 + (i % 2) * 2, Math.sin(a) * 6); m.rotation.y = -a + Math.PI / 2; e.add(m); }); const p = new T.PMREMGenerator(gl), t = p.fromScene(e, 0.03).texture; p.dispose(); return t; };
   const rooms = {};
-  const LIGHT = { poker: ['#38ffb0', '#ffb347', '#ff3b5f'], market: ['#8dff3a', '#ff7a3a', '#8dff3a'], wheel: ['#ff2f97', '#ffb347', '#ffd257'], jack: ['#ff3b5f', '#ffd257', '#ff2f97'] };
+  const LIGHT = { poker: ['#38ffb0', '#ffb347', '#ff3b5f'], market: ['#8dff3a', '#ff7a3a', '#8dff3a'], wheel: ['#ff2f97', '#ffb347', '#ffd257'], jack: ['#ff3b5f', '#ffd257', '#ff2f97'], auction: ['#a070ff', '#ffb347', '#ff5cc0'] };
   const room = (k) => (rooms[k] ??= (() => { const r = new ROOMS[k](tall); r.scene.environment = env(LIGHT[k]); r.scene.environmentIntensity = 0.42; return r; })());
   // ---- the last pass: a cheap lens, glow, scan lines and grain
   const rt = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: small ? 2 : 4, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter }), lens = new T.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: rt.texture }, size: { value: new T.Vector2(1, 1) }, eyes: { value: 0 }, time: { value: 0 } }, vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `varying vec2 v; uniform sampler2D t; uniform vec2 size; uniform float eyes, time;

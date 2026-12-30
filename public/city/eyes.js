@@ -120,3 +120,35 @@ export class Market extends Room {
   }
   update(dt, now) { this.levers.forEach((l, i) => { const want = this.lean === (i ? -1 : 1) ? 0.75 : -0.35; l.rotation.x += (want - l.rotation.x) * Math.min(1, dt * 9); }); this.heads.forEach((o, i) => { o.userData.head.rotation.y = Math.sin(now * 0.9 + i * 2) * 0.25; }); super.update(dt, now); }
 }
+/** The blind auction: a lot under glass, three who want it too, and the eye that holds the hammer. */
+const WHO = { Begum: 'leech', Clerk: 'geiger', Colonel: 'scar' };
+function goods(name) {
+  const brass = mat('#e0a040', { metal: 1, rough: 0.3 }), dark = mat('#17131c', { rough: 0.35 }), bone = mat('#efe6d8', { map: tex.plaster, rough: 0.8 }), has = (...w) => w.some((x) => name.toLowerCase().includes(x));
+  if (has('window')) return group(...[-1, 1].flatMap((s) => [mesh(box(0.03, 0.36, 0.03), bone, [s * 0.14, 0.18, 0]), mesh(box(0.31, 0.03, 0.03), bone, [0, 0.18 + s * 0.165, 0])]), mesh(new T.PlaneGeometry(0.26, 0.32), lit('#9fd8ff', 1.1), [0, 0.18, -0.005]), mesh(box(0.012, 0.32, 0.02), bone, [0, 0.18, 0]));
+  if (has('phone')) return group(mesh(box(0.15, 0.3, 0.02, 0.012), dark, [0, 0.17, 0], [-0.12, 0, 0]), mesh(new T.PlaneGeometry(0.13, 0.26), lit('#4dffb0', 1.3), [0, 0.171, 0.012], [-0.12, 0, 0]));
+  if (has('tree')) return group(mesh(cyl(0.09, 0.07, 0.11), mat('#8a3a1c', { rough: 0.8 }), [0, 0.055, 0]), mesh(cyl(0.012, 0.018, 0.2), mat('#4a3018'), [0, 0.2, 0]), ...Array.from({ length: 12 }, (_, i) => mesh(ball(0.05, 10, 8), mat(i % 4 ? '#2f6a2c' : '#ffb02a', { rough: 0.6 }), [Math.sin(i * 2.4) * 0.09, 0.3 + (i % 5) * 0.028, Math.cos(i * 2.4) * 0.09], [0, 0, 0], i % 4 ? 1 : 0.55)));
+  if (has('votes', 'queue', 'adverts')) return group(mesh(box(0.28, 0.24, 0.2, 0.015), bone, [0, 0.12, 0]), mesh(box(0.13, 0.012, 0.03, 0.004), dark, [0, 0.243, 0]), mesh(box(0.1, 0.16, 0.004, 0.002), lit('#ffe9c0', 0.9), [0, 0.3, 0], [0.15, 0, 0.1]));
+  if (has('wedding', 'mood', 'seat')) return group(mesh(ring(0.09, 0.022, 48), brass, [-0.05, 0.13, 0], [0, 0.5, 0]), mesh(ring(0.09, 0.022, 48), brass, [0.07, 0.13, 0.02], [0, -0.5, 0]), mesh(box(0.34, 0.03, 0.2, 0.01), mat('#7a1230', { rough: 0.95 }), [0, 0.012, 0]));
+  return group(mesh(ring(0.065, 0.02, 40), brass, [0, 0.3, 0]), mesh(cyl(0.017, 0.017, 0.22), brass, [0, 0.13, 0]), mesh(box(0.07, 0.03, 0.02, 0.004), brass, [0.045, 0.045, 0]), mesh(box(0.05, 0.03, 0.02, 0.004), brass, [0.035, 0.1, 0]));
+}
+export class Auction extends Room {
+  constructor(tall) {
+    super(tall, 83, '#0d0a18'); const s = this.scene, brass = mat('#e0a040', { metal: 1, rough: 0.35 }), velvet = mat('#3a1450', { map: tex.plaster, rough: 0.95 }); this.eye([0, tall ? 1.72 : 1.66, tall ? 1.15 : 0.95], [0, tall ? 1.14 : 1.32, -1.9], tall ? 70 : 52);
+    this.boss = house(); s.add(at(this.boss, [0, tall ? 0.95 : 0.72, -3], 0, tall ? 0.9 : 0.95), mesh(box(1.7, tall ? 1.35 : 1.05, 0.7, 0.05), mat('#5a2a18', { map: tex.plaster, rough: 0.4 }), [0, tall ? 0.6 : 0.5, -2.85]));
+    for (const x of [-1, 1]) for (let i = 0; i < 5; i++) s.add(mesh(cyl(0.02, 0.02, 3.2, 8), lit('#8f5bff', 1.5 - i * 0.2), [x * ((tall ? 1.05 : 1.75) + i * 0.16), 1.7, -3.3 + i * 0.05]));
+    s.add(mesh(cyl(0.3, 0.34, 0.9, 40), velvet, [0, 0.45, -1.15]), mesh(ring(0.31, 0.02, 48), brass, [0, 0.9, -1.15], [Math.PI / 2, 0, 0]), mesh(cyl(0.27, 0.27, 0.5, 40, true), new T.MeshPhysicalMaterial({ color: '#cfe2ff', roughness: 0.05, transparent: true, opacity: 0.13, side: T.DoubleSide, depthWrite: false }), [0, 1.16, -1.15]), mesh(ring(0.27, 0.008, 48), brass, [0, 1.41, -1.15], [Math.PI / 2, 0, 0]));
+    this.lot = at(group(), [0, 0.92, -1.15]); s.add(this.lot, spot('#fff0d8', 16, [0, 3.2, -0.5], [0, 1, -1.15], 0.3, small ? 1024 : 2048), spot('#d8b8ff', 7, [0, 3, 0.6], [0, 0.9, -1.9], 1.05, 1024), light('#a070ff', 12, 6, [-2.6, 2.3, -2.4]), light('#ffb040', 11, 6, [2.6, 2, -2.2]), light('#ffd8b0', 1.4, 3, [0, 1.8, 0.8]));
+    this.who = Object.entries(WHO).map(([name, kind], i) => { const [x, z, r] = (tall ? [[-0.86, -1.9, 0.45], [0.5, -2.5, -0.1], [1.02, -1.75, -0.5]] : [[-1.6, -1.85, 0.6], [1.22, -2.15, -0.35], [2.12, -1.72, -0.75]])[i], o = at(rival(kind, { hands: [[-0.23, 0.99, 0.34], [0.26, 1.12, 0.36]] }), [x, tall ? -0.12 : -0.08, z], r, 1), note = mesh(box(0.2, 0.13, 0.008, 0.003), mat('#f4ead2', { rough: 0.9 }), [0.24, 1.2, 0.44], [-0.35, 0, 0.08]), seal = mesh(cyl(0.026, 0.026, 0.012, 18), lit('#ff3b5f', 1.1), [0.24, 1.2, 0.452], [Math.PI / 2 - 0.35, 0, 0]); o.add(note, seal); s.add(o); return { name, o, x, z, note, seal }; });
+    this.smoke(small ? 4 : 9, '#c8a8ff'); this.n = 0; this.turn = 0; this.look = -1; this.bang = 0;
+  }
+  show(l) {
+    if (l.n !== this.n) { this.n = l.n; this.lot.clear(); this.lot.add(goods(l.name)); this.up = 0; this.sold = false; } for (const [i, p] of l.them.entries()) { const w = this.who[i]; w.note.visible = w.seal.visible = p.ready; }
+    if (l.done && !this.sold) { this.sold = true; this.bang = 1; this.look = this.who.findIndex((w) => w.name === l.won); this.want.copy(this.rest); if (this.look >= 0) this.want.x = this.who[this.look].x * (this.tall ? 0.4 : 0.22); } else if (!l.done) { this.look = -1; this.want.copy(this.rest); }
+  }
+  say(name) { const w = this.who.find((x) => x.name === name); if (w) w.talks = 1.8; }
+  head(name) { const w = this.who.find((x) => x.name === name); return w ? V(w.x * 0.97, this.tall ? 0.98 : 1.02, w.z + 0.35) : null; }
+  update(dt, now) {
+    this.turn += dt * 0.5; this.up = Math.min(1, (this.up ?? 1) + dt * 1.3); this.lot.rotation.y = Math.sin(this.turn) * 0.7; this.lot.position.y = 0.92 - (1 - ease(this.up)) * 0.4; this.bang = Math.max(0, this.bang - dt * 1.6); this.boss.userData.eye.rotation.set(0.42 + this.bang * 0.5 * Math.abs(Math.sin(this.bang * 9)), this.look >= 0 ? Math.sign(this.who[this.look].x) * 0.5 : Math.sin(now * 0.45) * 0.3, 0);
+    this.who.forEach((w, i) => { const h = w.o.userData.head; w.talks = Math.max(0, (w.talks ?? 0) - dt); h.rotation.y = Math.sin(now * 0.8 + i * 2) * 0.16 + (this.look === i ? 0.25 : 0); h.rotation.x = 0.06 + (w.talks ? Math.sin(now * 17) * 0.05 : 0); if (h.userData.needle) h.userData.needle.rotation.z = Math.sin(now * 5) * 0.12 + 0.2; }); super.update(dt, now);
+  }
+}

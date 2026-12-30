@@ -15,7 +15,9 @@ export const ROUTES = {
 /** The gun and what it costs. Noise is paid for in heat. */
 export const GUN = 160, BULLETS = 6, BOX = 70, SHOT = 3, PUFF = 2
 /** Shops on the street: the gunsmith is cheaper than home, the vest takes one hit, the tailor makes you somebody else for a while. */
-export const STREET = { gun: 130, ammo: 50, vest: 120, coat: 80 }, COOL = 30
+export const STREET = { gun: 130, ammo: 50, vest: 120, coat: 80, filter: 60 }, COOL = 30
+/** Delhi: what a breath costs where the smog lies thick, without a filter and with one, and what each tier pays on the VIP line. */
+export const THICK = 5, CLEAN = 1, VIP = { Slum: 1.5, Street: 1, Floor: 0.5, Penthouse: 0 }
 /** A parcel nobody asks about. The paid road looks into bags. */
 export const JOB = 130, LOOK = 0.3
 export const MODS = {
@@ -23,11 +25,12 @@ export const MODS = {
   visor: { kala: 2, heat: 20, at: 'blackjack', says: 'It sees through the card the House keeps face down, for three hands.' },
   lens: { kala: 2, heat: 24, at: 'poker', says: 'A camera behind the chairs. You see one rival’s cards, for three hands.' },
   magnet: { kala: 3, heat: 30, at: 'wheel', says: 'The ball leans towards your chips, for three spins.' },
+  leak: { kala: 2, heat: 24, at: 'auction', says: 'Somebody inside the auction house. You see what the next two lots are really worth.' },
   mask: { kala: 2, heat: -35, at: 'street', says: 'Another face for a while. The scanners start again.' },
 }
 export const CITIES = {
   mumbai: { name: 'Mumbai', games: ['market', 'blackjack', 'poker', 'wheel'], trouble: 'blackout' },
-  delhi: { name: 'Delhi', games: ['poker'], trouble: 'smog' },
+  delhi: { name: 'Delhi', games: ['poker', 'auction'], trouble: 'smog' },
   jaipur: { name: 'Jaipur', games: ['wheel'], trouble: 'sandstorm' },
   varanasi: { name: 'Varanasi', games: ['dice'], trouble: 'flood' },
 }
@@ -44,13 +47,13 @@ export const load = (text) => { const s = JSON.parse(text); s.roll = dice(s.roll
 
 /** The morning: what the city will cost tonight. */
 export function dawn(s) {
-  const c = CITIES[s.city]; s.shift++; Object.assign(s, { where: 'home', heat: Math.max(0, s.heat - 30), tables: 0, streak: 0, mods: [], air: 0, coat: false, job: false, parcel: false, felt: null })
+  const c = CITIES[s.city]; s.shift++; Object.assign(s, { where: 'home', heat: Math.max(0, s.heat - 30), tables: 0, streak: 0, mods: [], air: 0, coat: false, filter: false, planted: false, eased: false, desk: null, job: false, parcel: false, felt: null })
   s.forecast = { hot: c.games[Math.floor(s.roll() * c.games.length)], surge: s.roll() < 0.25 ? 2 : 1, trouble: s.roll() < 0.3 + (s.dark[s.city] ? 0.2 : 0) ? c.trouble : null, cut: 0.15 + 0.2 * s.roll() }
   return s
 }
 /** The night train to another city. The weather there is its own. */
 export function travel(s, city) { const c = CITIES[city]; if (s.where !== 'home' || !c) return null; s.city = city; s.forecast.hot = c.games[Math.floor(s.roll() * c.games.length)]; s.forecast.trouble = s.roll() < 0.3 + (s.dark[city] ? 0.2 : 0) ? c.trouble : null; return s }
-export const tax = (s) => Math.round(TAX * (1 + 0.06 * (s.shift - 1)))
+export const tax = (s) => Math.round(TAX * (1 + 0.06 * (s.shift - 1)) * (s.eased ? 0.5 : 1))
 export const rank = (s) => TIERS.filter(([n]) => s.tier >= n).at(-1)[1]
 export const alarm = (s) => (s.heat >= 85 ? 3 : s.heat >= 55 ? 2 : s.heat >= 25 ? 1 : 0)
 export const greed = (s) => GREED[Math.min(s.tables, GREED.length - 1)]
@@ -63,7 +66,7 @@ export function leave(s, { carry = s.rc, mods = [] } = {}) {
   for (const m of new Set(mods)) if (MODS[m] && s.kala >= MODS[m].kala && s.mods.length < 2) { s.kala -= MODS[m].kala; s.mods.push(m) }
   s.where = 'street'; return s
 }
-export function toll(s, way) { const r = ROUTES[way]; return Math.round((r?.toll || 0) * s.forecast.surge * (s.debt ? 2 : 1)) }
+export function toll(s, way) { const r = ROUTES[way]; return Math.round((r?.toll || 0) * s.forecast.surge * (s.debt ? 2 : 1) * (s.city === 'delhi' ? VIP[rank(s)] : 1)) }
 /** Chooses a way across. The collar shuts the corridor for anyone who has missed a payment and cannot pay double. */
 export function take(s, way) {
   const cost = toll(s, way); if (s.where !== 'street' || !ROUTES[way] || cost > s.rc) return null
@@ -71,8 +74,11 @@ export function take(s, way) {
   if (way === 'corridor' && s.kala > 0 && s.roll() < 0.25) { scanned = s.kala; s.kala = 0; warm(s, 15); log(s, 'scanned') } // the paid road has a gate that looks into pockets
   if (way === 'corridor' && s.gun && s.roll() < SCAN) { gun = true; s.gun = false; s.ammo = 0; warm(s, 12); log(s, 'disarmed') }
   if (way === 'corridor' && s.parcel && s.roll() < LOOK) { bag = true; s.parcel = false; warm(s, 8) }
-  return { cost, scanned, gun, bag, danger: danger(s, way), coins: Math.round(between(s, ROUTES[way].coins)), kala: Math.round(between(s, ROUTES[way].kala)) }
+  const framed = way === 'corridor' && s.planted && frame(s)
+  return { cost, scanned, gun, bag, framed, danger: danger(s, way), coins: Math.round(between(s, ROUTES[way].coins)), kala: Math.round(between(s, ROUTES[way].kala)) }
 }
+/** A gate has found what somebody else put in his pocket. Nobody asks whose it is. */
+export function frame(s) { if (!s.planted) return false; s.planted = false; warm(s, 25); s.tier = clamp(s.tier - 6, 0, 100); log(s, 'framed'); return true }
 /** How likely one stretch of street is to go wrong for somebody careless. Chips on you make it worse. */
 export const danger = (s, way = s.way) => clamp((ROUTES[way]?.danger || 0) + (way === 'alley' ? Math.min(0.3, s.chips / 8000) + 0.05 * s.tables + (s.forecast.trouble ? 0.08 : 0) + (s.dark[s.city] ? 0.1 : 0) : 0) + (s.bounty ? 0.2 : 0) + (alarm(s) === 3 ? 0.25 : 0), 0, 0.85)
 /** Home sells iron like bread. */
@@ -82,8 +88,8 @@ export function arm(s, what) {
 }
 /** The shops outside. Nothing is sold twice that cannot be worn twice. */
 export function buy(s, what) {
-  const cost = Object.hasOwn(STREET, what) && STREET[what]; if (s.where !== 'street' || !cost || cost > s.rc || (what === 'gun' ? s.gun : what === 'ammo' ? !s.gun || s.ammo >= 18 : what === 'vest' ? s.vest : s.coat)) return null
-  s.rc -= cost; if (what === 'gun') { s.gun = true; s.ammo = 3 } else if (what === 'ammo') s.ammo += BULLETS; else if (what === 'vest') s.vest = true; else { s.coat = true; warm(s, -COOL) } return cost
+  const cost = Object.hasOwn(STREET, what) && STREET[what]; if (s.where !== 'street' || !cost || cost > s.rc || (what === 'gun' ? s.gun : what === 'ammo' ? !s.gun || s.ammo >= 18 : what === 'vest' ? s.vest : what === 'filter' ? s.filter || s.city !== 'delhi' : s.coat)) return null
+  s.rc -= cost; if (what === 'gun') { s.gun = true; s.ammo = 3 } else if (what === 'ammo') s.ammo += BULLETS; else if (what === 'vest') s.vest = true; else if (what === 'filter') s.filter = true; else { s.coat = true; warm(s, -COOL) } return cost
 }
 /** The courier's job: take it, bring it, or look inside and never be paid. */
 export function parcel(s, how) {
@@ -160,7 +166,7 @@ export const FARE = 40
 export function ride(s) { const n = fare(s); if (s.where !== 'street' || n > s.rc) return null; s.rc -= n; return n }
 export const fare = (s) => Math.round(FARE * s.forecast.surge * (s.debt ? 2 : 1))
 /** Outside, the air is not free either. */
-export function breathe(s, seconds) { const n = Math.min(s.rc, Math.round(Math.max(0, seconds) * AIR)); s.rc -= n; s.air = (s.air || 0) + n; return n }
+export function breathe(s, seconds, thick = false) { const n = Math.min(s.rc, Math.round(Math.max(0, seconds) * (thick ? (s.filter ? CLEAN : THICK) : AIR))); s.rc -= n; s.air = (s.air || 0) + n; return n }
 /** The sun is up and the door is shut: chips are gone, and somebody has been through your pockets. */
 export function late(s) { const n = Math.round(s.rc * 0.25); s.rc -= n; s.where = 'street'; log(s, 'dawn', -n); return { ...home(s), late: n } }
 
