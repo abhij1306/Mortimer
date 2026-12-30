@@ -46,6 +46,10 @@ function cash(w, a, n) { // a promise kept: the coin is destroyed, the power wal
   a.coins -= n; a.power += n; w.house.power -= n; w.ledger.burned += n
 }
 
+export function back(w, a, n) { // power carried back to the window becomes coins again, so nobody is locked out of the games
+  n = Math.min(n, a.power); a.power -= n; w.house.power += n; a.coins += mint(w, n); return n
+}
+
 function live(w, a) {
   const { r } = w, need = 1 + a.think
   if (a.power < need) sell(w, a, need - a.power)
@@ -89,12 +93,15 @@ function market(w) { // people swap coins for each other's power; the price is w
   }
   const held = sum(all, (a) => a.coins) || 1
   w.price = clamp(sum(all, (a) => a.worth * a.coins) / held)
-  let line = 0
-  const queue = all.filter((a) => a.ally || a.fear > a.nerve + r.bribe * 4).sort((a, b) => b.fear - a.fear)
-  for (const a of queue) line += a.ally ? a.coins : a.coins / 2
+  let line = 0; const wants = (a) => a.coins * (a.leave > 0 ? a.leave : a.ally ? 1 : 0.5)
+  const queue = all.filter((a) => a.leave > 0 || a.ally || (!a.calm && a.fear > a.nerve + r.bribe * 4)).sort((a, b) => b.fear - a.fear)
+  for (const a of queue) line += wants(a)
   w.queue = line / held
-  if (line > w.house.power) { w.broken = w.day; return }
-  for (const a of queue) cash(w, a, a.ally ? a.coins : a.coins / 2)
+  if (line > w.house.power) { // everyone in the line splits what is left; every other coin in the city is now worth nothing
+    const part = w.house.power / line; for (const a of queue) { const n = wants(a); a.coins -= n; w.house.coins += n; a.power += n * part; w.house.power -= n * part }
+    w.house.power = Math.max(0, w.house.power); w.broken = w.day; return
+  }
+  for (const a of queue) cash(w, a, wants(a))
   if (r.bribe) for (const a of all) a.coins += mint(w, a.coins * r.bribe)
 }
 

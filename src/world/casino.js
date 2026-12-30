@@ -53,7 +53,7 @@ function trade(w, players, prize) {
   for (const x of list) {
     const blur = 0.2 * Math.exp(-2 * x.a.sharp) * (roll() + roll() + roll() - 1.5) * 2 // thinking is how well it can read the House's books
     const see = x.view === 'trend' ? p - back + (roll() - 0.5) * 0.01 : x.view === 'value' ? real + blur : -(w.lean || 0) + (roll() - 0.5) * 0.05
-    x.side = see >= 0 ? 1 : -1; net += x.side * x.stake; all += x.stake
+    x.side = x.view === 'up' ? 1 : x.view === 'down' ? -1 : see >= 0 ? 1 : -1; net += x.side * x.stake; all += x.stake
   }
   w.lean = all ? net / all : 0
   const move = FLOORS.push * w.lean * Math.min(1, all / 200) + FLOORS.pull * real + FLOORS.noise * (roll() + roll() + roll() - 1.5) * 2
@@ -101,4 +101,4 @@ export function crowd(mix, rules = {}, seed = 1) {
   return w
 }
 export function live(w, days, each) { for (let d = 0; d < days && w.broken == null && living(w).length > 1; d++) { each?.(w); day(w) } return w }
-export const net = (a) => (a.alive ? a.coins + a.power - a.debt : 0)
+export const net = (a, broken) => (a.alive ? (broken ? a.power : a.coins + a.power - a.debt) : 0)
