@@ -11,8 +11,8 @@ You are Mortimer: a suit, a gas mask and a suitcase. Cross the city, win at its 
 ## A night
 
 1. **The safehouse.** See what tonight costs: the living tax, the price of the skywalk, the cut on winnings, and whether the power will fail.
-2. **The street.** The skywalk is safe and costs money. The alley is free, with drones, thieves and coins in it.
-3. **The tables.** Trade live charts or play blackjack, by hand and in real time. Every table you sit at pays more and draws more attention.
+2. **The street.** The skywalk is safe and costs money. The alley is free, with drones, thieves, armed guards and coins in it. A gunsmith, a tailor and a courier's desk are on the way.
+3. **The tables.** A live market, poker against agents who think, blackjack and roulette, by hand and in real time. Every table you sit at pays more and draws more attention.
 4. **The way out.** Chips are worth nothing at home. The clearing terminal keeps 15 to 35% of what you won. The broker keeps 5%, and one time in ten he keeps half and is gone.
 5. **Dawn.** Pay the tax, or take Monolith's loan and wake up in debt.
 
@@ -20,12 +20,25 @@ You are Mortimer: a suit, a gas mask and a suitcase. Cross the city, win at its 
 | --- | --- |
 | **Rupee-Credits** | Air, trains, tolls and sleep are paid in these |
 | **House Chips** | Only good at the tables |
-| **Kala Data** | Found in the alley. Buys the illegal things: a price feed that runs ahead of everyone else, a visor that sees through the dealer's card, a second face |
+| **Dark Data** | Found in the alley. Buys the illegal things: a price feed that runs ahead of everyone else, a visor that sees through the dealer's card, a second face |
 | **Heat** | Winning and cheating raise it. Three alarms, and the last one sends hunters |
 
 Playing it safe covers about four fifths of the tax. The rest has to come from a risk you choose.
 
 ![A table, seen through his mask](docs/table.jpg)
+
+## Monolith reads you
+
+Pinecone is Monolith's memory. Every choice made in the city is stored there as a moment, and before your next choice Monolith searches for the moments most like yours and seals a bet on what you will do. Fool it and it pays you.
+
+- It bets on four choices: skywalk or alley, share with your rival or rob him, how much you bring to a table, and whether you sit down at one more.
+- A moment is one document: a vector of ninety numbers (how things stand, how you chose tonight, how you chose on every night before) and one plain sentence, such as "150 short of the tax, just lost at blackjack, watched".
+- One hybrid search ranks the vector and the sentence together and fuses both rankings. The nine closest moments vote, and your own count for more.
+- The guess is sealed on the server before you choose. Afterwards the game shows it, with the memories behind it, and keeps score.
+- The same memories go to Monolith's own mind before it speaks to you.
+- It began with about 1,700 choices made by eight simple test players of ours (`scripts/seed-souls.mjs`). They are rules, not people. Everything since comes from play. Nothing about who you are is stored, only a random tag.
+
+If Pinecone doesn't answer, the night goes on without the bets.
 
 ## Monolith is an agent
 
@@ -55,12 +68,14 @@ Visitors can't spend anything until the owner sets a daily allowance. Every requ
 | --- | --- |
 | `src/world/shift.js` | The rules of a night: tax, tolls, heat, greed, debt, ways to cash out |
 | `src/world/street.js` | One night on the server: the clock, the tables, and Monolith's decisions |
-| `src/world/floor.js` | The live chart and blackjack |
+| `src/world/souls.js` | Monolith's memory of choices, in Pinecone, and its bets |
+| `src/world/floor.js` | The live chart, blackjack and roulette |
+| `src/world/cards.js`, `holdem.js` | Poker, and the agents who sit at it |
 | `public/city/street.js` | The city from the side: walking, coins, drones, thieves, rain |
 | `public/city/eyes.js`, `rooms.js`, `make.js` | The tables through his mask |
 | `public/city/mumbai.json` | Where everything stands in Mumbai |
 
-It runs on one [Sprite](https://sprites.dev): the page wakes when someone opens it and sleeps again when nobody plays. Claude is reached through the Sprite's connector, so the machine holds no key.
+It runs on one [Sprite](https://sprites.dev): the page wakes when someone opens it and sleeps again when nobody plays. Claude and Pinecone are reached through the Sprite's connectors, so the machine holds no key.
 
 ## His day job
 
