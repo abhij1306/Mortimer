@@ -1,5 +1,5 @@
 // Inside, seen through his eyes: the poker bus, the coin market, the wheel, and the chapel where the House deals blackjack.
-import * as T from '/game/lib/three.js';
+import * as T from '/lib/three.js';
 import { at, ball, box, canvas, card, cyl, group, light, lit, mat, mesh, neon, pile, puff, range, reseed, ring, rival, small, spot, tex } from '/city/make.js';
 
 const ease = (t) => 1 - (1 - t) ** 3, V = (x, y, z) => new T.Vector3(x, y, z);
@@ -29,7 +29,7 @@ class Room {
   }
 }
 
-const KIND = (n) => (n.startsWith('House') ? 'bot' : n.toLowerCase());
+const KIND = (n) => (n.startsWith('House') || n === 'Monolith' ? 'bot' : n.toLowerCase());
 export class Poker extends Room {
   constructor(tall) {
     super(tall, 31, '#0a1210'); const s = this.scene, w = tall ? 0.62 : 1; this.eye([0, tall ? 1.7 : 1.62, tall ? 0.78 : 0.74], [0, tall ? 1.1 : 1.34, -2], tall ? 74 : 57);

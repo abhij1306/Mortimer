@@ -1,6 +1,6 @@
 # Mortimer's old job: the trading desk
 
-This is what Mortimer did before he became [a game](../README.md). It still runs, at `/old` on the same server.
+This is what Mortimer did before he went out into [the city](../README.md). It still runs, at `/old` on the same server.
 
 The humans left. The market didn't. Mortimer is the machine that kept it open: an AI agent who runs a crypto trading desk and answers to one human, you.
 

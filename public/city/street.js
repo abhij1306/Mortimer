@@ -4,8 +4,14 @@ import { sfx } from '/city/sound.js'
 const W0 = -16, W1 = 162, Z0 = -1, Z1 = 17, RUN = 6.8, JUMP = 10.2, FALL = 25, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), ease = (t) => 1 - (1 - clamp(t, 0, 1)) ** 3, hash = (n) => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x) }
 const picture = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(src)); i.src = src })
 
-export async function street(canvas, onload = () => {}) {
-  const lv = await (await fetch('/city/mumbai.json')).json(), names = { street: 8, front: 4, mid: 4, far: 2 }, pics = {}, list = [...Object.entries(names).flatMap(([k, n]) => Array.from({ length: n }, (_, i) => [k, i, `${k}${i}`])), ...['mono', 'man', 'thug', 'broker', 'coin', 'shard', 'drone'].map((k) => [k, null, k])]; let got = 0
+/** Each city keeps its own light: the sky from top to bottom, the haze between the layers, and what lies under the street. */
+const AIR = {
+  mumbai: { art: '', night: ['#060a10', '#141d29', '#33303a'], haze: ['#222a37', '#1c2532'], rain: 1, below: 'sea' },
+  delhi: { art: 'd', night: ['#0c0906', '#2a1d12', '#6b4526'], haze: ['#4a3420', '#38281a'], rain: 0, below: 'smog' },
+}
+export async function street(canvas, city = 'mumbai', onload = () => {}) {
+  const air = AIR[city]
+  const lv = await (await fetch(`/city/${city}.json`)).json(), names = { street: 8, front: 4, mid: 4, far: 2 }, pics = {}, list = [...Object.entries(names).flatMap(([k, n]) => Array.from({ length: n }, (_, i) => [k, i, `${air.art}${k}${i}`])), ...['mono', 'man', 'thug', 'broker', 'coin', 'shard', 'drone'].map((k) => [k, null, k])]; let got = 0
   await Promise.all(list.map(async ([k, i, f]) => { const p = await picture(`/city/img/${f}.webp?2`); if (i == null) pics[k] = p; else (pics[k] ??= [])[i] = p; onload(++got / list.length) }))
   const g = canvas.getContext('2d', { alpha: false }), all = [...lv.ground.map(([a, b, z, k]) => ({ a, b, z, k, thin: k === 'awning' || k === 'scaffold' })), ...lv.sky.map(([a, b]) => ({ a, b, z: lv.deck, k: 'deck', thin: true }))]
   let w = 0, h = 0, k = 60, dpr = 1, base = 0, tall = false
@@ -15,11 +21,12 @@ export async function street(canvas, onload = () => {}) {
   // ---- what lies on the street
   const coins = [], shards = lv.kala.map(([x, z], i) => ({ x, z, i: 500 + i })), put = (x, z, deck = false) => coins.push({ x, z, i: coins.length, deck })
   const row = (x, z, n, d) => { for (let i = 0; i < n; i++) put(x + i * 0.95, z, d) }, arc = (a, b, z, n = 5) => { for (let i = 0; i < n; i++) { const t = i / (n - 1); put(a + (b - a) * t, z + 1.35 * Math.sin(t * Math.PI)) } }
-  arc(15.3, 17.9, 1.7); row(18.7, 1.8, 2); arc(21.2, 23.8, 2.0); row(24.6, 2.5, 2); row(26.7, 4.4, 3); row(30.2, 2.5, 1); arc(31.2, 33.6, 2.2); arc(36.4, 39, 1.8); row(42.5, 1.4, 4)
+  if (lv.coins) for (const [how, ...q] of lv.coins) (how === 'arc' ? arc : row)(...q)
+  else { arc(15.3, 17.9, 1.7); row(18.7, 1.8, 2); arc(21.2, 23.8, 2.0); row(24.6, 2.5, 2); row(26.7, 4.4, 3); row(30.2, 2.5, 1); arc(31.2, 33.6, 2.2); arc(36.4, 39, 1.8); row(42.5, 1.4, 4)
   arc(63.8, 66.4, 1.9); row(67.4, 2.6, 3); arc(70.4, 72.8, 3.2, 4); arc(75.2, 77.4, 3.0, 4); row(78.2, 2.2, 3); row(81.4, 2.2, 3); arc(85.4, 88, 2.1); arc(90.6, 93, 1.7, 5); row(95.2, 1.4, 4)
   arc(117.8, 120.4, 1.8); row(121.2, 1.7, 2); arc(127.2, 129.6, 2.3); arc(132.2, 134.6, 2.2); row(136.4, 1.4, 4)
+    row(5.4, 1.4, 4); row(48.6, 1.4, 3); row(58.2, 1.4, 3); row(105.2, 1.4, 3); row(111.6, 1.4, 3); row(142.4, 1.4, 3) }
   for (const [a, b] of lv.sky) for (let x = a + 1.6; x < b - 1; x += b - a > 30 ? 1.72 : 1.9) put(x, lv.deck + 0.9 + (Math.floor((x - a) / 7) % 2 ? 0.55 : 0), true)
-  row(5.4, 1.4, 4); row(48.6, 1.4, 3); row(58.2, 1.4, 3); row(105.2, 1.4, 3); row(111.6, 1.4, 3); row(142.4, 1.4, 3)
   for (const c of coins) { c.span = lv.lifts.findIndex(([x], i) => i % 2 === 0 && c.x > x && c.x < lv.lifts[i + 1][0]) / 2; c.v = c.deck || c.span < 0 ? 9 : 6 }
   const gone = new Set(), crossing = [], drones = lv.drones.map(([a, b, z, v], i) => ({ a, b, z, v, x: a + i * 2, way: 1, seen: 0, gone: 0 })), thugs = lv.thugs.map(([a, b]) => ({ a, b, x: b - 0.6, state: 'wait', t: 0, face: -1 })), hunter = { x: 0, z: 6, seen: 0, gone: 0, hunt: true }
 
@@ -59,12 +66,15 @@ export async function street(canvas, onload = () => {}) {
       else if (q.state === 'away') { q.x = clamp(q.x - q.face * 3 * dt, q.a - 2, q.b + 2); if (q.t > 11 && Math.abs(near) > 12) { q.state = 'wait'; q.x = q.b - 0.6 } }
     }
     for (const [x, every] of lv.sparks) { const f = (t / every) % 1; if (live && !black && f > 0.62 && Math.abs(me.x - x) < 0.5) { const p = floorAt(x, 3.2, 0); if (p && me.z < p.z + 0.55) caught('wire', me.vx < 0 ? 1 : -1) } }
+    for (const [x, every] of lv.gates ?? []) if (live && !black && !me.hurt && gate(t, every) > 1 && Math.abs(me.x - x) < 0.45 && me.z < 3.2) caught('gate', me.vx < 0 ? 1 : -1)
     for (const b of bits) { b.t += dt; b.vz -= 16 * dt; b.x += b.vx * dt; b.z += b.vz * dt } for (let i = bits.length - 1; i >= 0; i--) if (bits[i].t > 1.4 || bits[i].z < lv.sea - 0.3) bits.splice(i, 1)
   }
+  /** A checkpoint: over 1 the beam is on, between 0 and 1 it is about to be. */
+  const gate = (t, every) => { const f = (t / every) % 1; return f > 0.58 ? 2 : f > 0.42 ? (f - 0.42) / 0.16 : 0 }
   /** What he could do where he stands. */
   function near() {
     if (me.lift || !me.on || me.stun) return null; const is = (x, r = 1.25) => Math.abs(me.x - x) < r
-    if (me.z < 1) { for (const [i, [x]] of lv.lifts.entries()) if (is(x, 1)) return { k: 'lift', i, x }; if (is(lv.doors.market, 1.7)) return { k: 'market', x: lv.doors.market }; if (is(lv.doors.jack, 1.8)) return { k: 'jack', x: lv.doors.jack }; if (is(lv.terminal, 1.5)) return { k: 'terminal', x: lv.terminal }; if (is(lv.train, 1.6)) return { k: 'train', x: lv.train }; if (is(lv.home, 1.2)) return { k: 'home', x: lv.home }; if (is(lv.broker, 1.6)) return { k: 'broker', x: lv.broker } } return null
+    if (me.z < 1) { for (const [i, [x]] of lv.lifts.entries()) if (is(x, 1)) return { k: 'lift', i, x }; for (const [d, x] of Object.entries(lv.doors)) if (is(x, 1.75)) return { k: d, x }; if (is(lv.terminal, 1.5)) return { k: 'terminal', x: lv.terminal }; if (is(lv.train, 1.6)) return { k: 'train', x: lv.train }; if (is(lv.home, 1.2)) return { k: 'home', x: lv.home }; if (is(lv.broker, 1.6)) return { k: 'broker', x: lv.broker } } return null
   }
 
   // ---- the camera and the picture
@@ -81,11 +91,11 @@ export async function street(canvas, onload = () => {}) {
     const t = now / 1000, up = st.risen, gap = (n) => (1 - ease((up * 1.6 - n) / 1)) * 24 * k, black = st.black, water = sy(lv.sea)
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.imageSmoothingQuality = 'high'
     // the sky, and the tower that watches
-    const day = st.sink, sky = g.createLinearGradient(0, 0, 0, water); sky.addColorStop(0, day > 0.3 ? '#1a2430' : '#060a10'); sky.addColorStop(0.65, day > 0.3 ? '#3a4854' : '#141d29'); sky.addColorStop(1, day > 0.3 ? '#8a7466' : '#33303a'); g.fillStyle = sky; g.fillRect(0, 0, w, h)
+    const day = st.sink, sky = g.createLinearGradient(0, 0, 0, water); sky.addColorStop(0, day > 0.3 ? '#1a2430' : air.night[0]); sky.addColorStop(0.65, day > 0.3 ? '#3a4854' : air.night[1]); sky.addColorStop(1, day > 0.3 ? '#8a7466' : air.night[2]); g.fillStyle = sky; g.fillRect(0, 0, w, h)
     const mh = Math.min(tall ? 15.5 : 10.6, (water / k) * 0.92), mw = mh * 40 / 68, mx = w * (tall ? 0.64 : st.risen < 0.02 ? 0.33 : 0.72) - cam * k * 0.03, my = water - mh * k + mh * k * 0.09, top = my + mh * k * 0.09
     if (!black) { g.globalCompositeOperation = 'lighter'; for (const [s, a0, q] of [[0.13, 0, 0.2], [0.09, 2.6, 0.12]]) { const a = Math.PI / 2 + 1.25 * Math.sin(t * s + a0) + (st.heat === 3 ? 0 : 0), L = 30 * k, dx = Math.cos(a + Math.PI), dy = -Math.abs(Math.sin(a)) * 0.55 + 0.18, n = 4.4 * k, f = g.createLinearGradient(mx, top, mx + dx * L, top + dy * L); f.addColorStop(0, `rgba(${st.heat > 1 ? '255,120,90' : '190,215,235'},${q})`); f.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = f; g.beginPath(); g.moveTo(mx, top); g.lineTo(mx + dx * L - dy * n, top + dy * L + dx * n); g.lineTo(mx + dx * L + dy * n, top + dy * L - dx * n); g.fill() } g.globalCompositeOperation = 'source-over' }
     g.globalAlpha = black ? 0.5 : 0.92; g.drawImage(pics.mono, mx - (mw * k) / 2, my, mw * k, mh * k); g.globalAlpha = 1
-    layer(pics.far, -18, 83.6, -1.32, 20.7, 0.22, gap(0.2)); haze(0.85, 0, '#222a37'); layer(pics.mid, -20, 120, -2, 20, 0.5, gap(0.35)); haze(0.62, -0.4, '#1c2532')
+    layer(pics.far, -18, 83.6, -1.32, 20.7, 0.22, gap(0.2)); haze(0.85, 0, air.haze[0]); layer(pics.mid, -20, 120, -2, 20, 0.5, gap(0.35)); haze(0.62, -0.4, air.haze[1])
     layer(pics.street, W0, W1 - W0, Z0, Z1, 1, gap(0.6))
     const y = gap(0.6), seen = (x, m = 2) => Math.abs(x - cam) < w / k / 2 + m
     if (y < 1) {
@@ -94,6 +104,7 @@ export async function street(canvas, onload = () => {}) {
       g.globalCompositeOperation = 'lighter'
       for (const [x, every] of lv.sparks) if (seen(x) && !black) { const f = (t / every) % 1, p = floorAt(x, 3.2, 0), X = sx(x), Y = sy(p.z); if (f > 0.42 && f < 0.62) glow(X, Y, k * 0.35, 'rgba(120,190,255,.6)', (f - 0.42) * 4); if (f > 0.62) { glow(X, Y - k * 0.2, k * 1.3, 'rgba(120,190,255,.55)'); g.strokeStyle = '#d8ecff'; g.lineWidth = k * 0.03; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(X + (hash(i + Math.floor(t * 24)) - 0.5) * k * 0.9, Y); for (let j = 1; j < 5; j++) g.lineTo(X + (hash(i * 9 + j + Math.floor(t * 24)) - 0.5) * k * 0.9, Y - j * k * 0.16); g.stroke() } } }
       g.globalCompositeOperation = 'source-over'
+      for (const [x, every] of lv.gates ?? []) if (seen(x)) { const v = black ? 0 : gate(t, every), X = sx(x), a = sy(3.4), b = sy(0.5); if (v) { g.globalCompositeOperation = 'lighter'; const q = g.createLinearGradient(X - k * 0.5, 0, X + k * 0.5, 0), c = v > 1 ? 0.5 + 0.12 * Math.sin(t * 40) : v * 0.12; q.addColorStop(0, 'rgba(255,40,20,0)'); q.addColorStop(0.5, `rgba(255,46,24,${c})`); q.addColorStop(1, 'rgba(255,40,20,0)'); g.fillStyle = q; g.fillRect(X - k * 0.5, a, k, b - a); if (v > 1) { g.fillStyle = 'rgba(255,190,170,.85)'; for (let i = -2; i < 3; i++) g.fillRect(X + i * k * 0.17 - 0.75, a, 1.5, b - a) } g.globalCompositeOperation = 'source-over' } }
       const bob = Math.sin(t * 2.4) * 0.05, cs = 0.44 * k, f = Math.floor(t * 9) % 8
       for (const c of coins) if (!gone.has(c.i) && seen(c.x, 1)) { const n = (f + (c.i % 3)) % 8, X = sx(c.x), Y = sy(c.z + bob), cn = c.v < 9 ? cs * 0.84 : cs; g.drawImage(pics.coin, n * 75, 0, 75, 75, X - cn * 0.6, Y - cn * 0.6, cn * 1.2, cn * 1.2) }
       for (const c of shards) if (!gone.has(c.i) && seen(c.x, 1)) { const X = sx(c.x), Y = sy(c.z + bob * 1.6); g.globalCompositeOperation = 'lighter'; glow(X, Y, k * 1.1, 'rgba(130,90,255,.55)', 0.8 + 0.2 * Math.sin(t * 5)); g.globalCompositeOperation = 'source-over'; g.drawImage(pics.shard, Math.floor(t * 7) % 8 * 105, 0, 105, 135, X - k * 0.32, Y - k * 0.42, k * 0.64, k * 0.82) }
@@ -106,16 +117,25 @@ export async function street(canvas, onload = () => {}) {
       for (const b of bits) if (b.coin) g.drawImage(pics.coin, Math.floor(b.t * 16) % 8 * 75, 0, 75, 75, sx(b.x) - k * 0.16, sy(b.z) - k * 0.16, k * 0.32, k * 0.32); else { g.fillStyle = 'rgba(190,215,230,.7)'; g.fillRect(sx(b.x), sy(b.z), k * 0.05, k * 0.09) }
     }
     layer(pics.front, W0, W1 - W0, Z0, Z1, 1, y)
+    if (air.below === 'smog') smog(t, water); else {
     // the sea gives it all back, upside down and torn
     const deep = h - water, S = canvas; g.fillStyle = '#04080c'; g.fillRect(0, water, w, deep); const n = tall ? 34 : 24, sh = deep / n; g.globalAlpha = 0.6
     for (let i = 0; i < n; i++) { const f = i / n, src = water - (i + 1) * sh * 1.25, amp = (0.4 + f * 2.6) * Math.sin(t * 1.7 + i * 0.9) + Math.sin(t * 2.9 + i * 2.3) * (0.4 + f * 1.8); if (src < 0) break; g.globalAlpha = 0.58 * (1 - f * 0.75); g.drawImage(S, 0, src * dpr, canvas.width, sh * 1.25 * dpr, amp * k * 0.03, water + i * sh, w, sh + 0.6) } g.globalAlpha = 1
     const lip = g.createLinearGradient(0, water, 0, h); lip.addColorStop(0, 'rgba(6,12,18,.1)'); lip.addColorStop(1, 'rgba(2,5,8,.86)'); g.fillStyle = lip; g.fillRect(0, water, w, deep); g.strokeStyle = 'rgba(170,200,220,.16)'; g.lineWidth = 1; for (let i = 0; i < 9; i++) { const X = ((hash(i) * w * 2 - cam * k + t * 6) % (w * 1.4) + w * 1.4) % (w * 1.4) - w * 0.2, Y = water + 3 + hash(i + 40) * deep * 0.5; g.beginPath(); g.moveTo(X, Y); g.lineTo(X + k * (0.5 + hash(i + 9)), Y); g.stroke() }
+    }
     if (up > 0.02 && up < 0.98) { g.fillStyle = 'rgba(200,220,232,.5)'; for (let i = 0; i < 90; i++) { const X = hash(i + Math.floor(t * 12)) * w, s = hash(i * 3 + Math.floor(t * 12)); g.fillRect(X, water - s * k * 1.6 * Math.sin(up * Math.PI), 1.5, 2 + s * 5) } }
-    g.strokeStyle = 'rgba(190,212,230,.30)'; g.lineWidth = 1; g.beginPath(); for (const [a, b, v] of rain) { const X = (((a * w * 1.3 - cam * k * 0.5 * v - t * 40) % (w * 1.2)) + w * 1.2) % (w * 1.2), Y = ((b + t * (1.1 + v * 0.7)) % 1) * (h + 60) - 60, L = 12 + v * 22; g.moveTo(X, Y); g.lineTo(X - L * 0.1, Y + L) } g.stroke()
-    if (black) { const X = sx(me.x), Y = sy(me.z + 1.1), q = g.createRadialGradient(X, Y, k * 0.6, X, Y, k * 4.6); q.addColorStop(0, 'rgba(1,2,4,.25)'); q.addColorStop(1, 'rgba(1,2,4,.93)'); g.fillStyle = q; g.fillRect(0, 0, w, h); for (const c of [...coins, ...shards]) if (!gone.has(c.i) && seen(c.x, 1) && y < 1) { g.globalCompositeOperation = 'lighter'; glow(sx(c.x), sy(c.z), k * 0.4, c.i >= 500 ? 'rgba(140,100,255,.8)' : 'rgba(255,170,60,.7)', 0.6); g.globalCompositeOperation = 'source-over' } }
-    if (st.flicker && Math.sin(t * 31) * Math.sin(t * 17) > 0.1) { g.fillStyle = 'rgba(1,2,4,.6)'; g.fillRect(0, 0, w, h) }
-    if (hash(Math.floor(t * 3)) > 0.993) flash = 1; if (flash > 0.02) { g.fillStyle = `rgba(170,195,225,${flash * 0.16})`; g.fillRect(0, 0, w, h); flash *= 0.86 }
+    if (!air.rain) { g.fillStyle = 'rgba(255,196,130,.34)'; for (const [a, b, v] of rain.slice(0, 70)) { const X = (((a * w * 1.3 - cam * k * 0.6 * v + t * 14 * v + Math.sin(t + a * 20) * 12) % (w * 1.1)) + w * 1.1) % (w * 1.1), Y = (((b - t * 0.02 * v) % 1) + 1) % 1 * h; g.fillRect(X, Y, 1 + v, 1 + v) } } // ash
+    else { g.strokeStyle = 'rgba(190,212,230,.30)'; g.lineWidth = 1; g.beginPath(); for (const [a, b, v] of rain) { const X = (((a * w * 1.3 - cam * k * 0.5 * v - t * 40) % (w * 1.2)) + w * 1.2) % (w * 1.2), Y = ((b + t * (1.1 + v * 0.7)) % 1) * (h + 60) - 60, L = 12 + v * 22; g.moveTo(X, Y); g.lineTo(X - L * 0.1, Y + L) } g.stroke() }
+    if (black) { const X = sx(me.x), Y = sy(me.z + 1.1), q = g.createRadialGradient(X, Y, k * 0.6, X, Y, k * 4.6); const fog = air.below === 'smog'; q.addColorStop(0, fog ? 'rgba(120,84,50,.35)' : 'rgba(1,2,4,.25)'); q.addColorStop(1, fog ? 'rgba(74,50,30,.985)' : 'rgba(1,2,4,.93)'); g.fillStyle = q; g.fillRect(0, 0, w, h); for (const c of [...coins, ...shards]) if (!gone.has(c.i) && seen(c.x, 1) && y < 1) { g.globalCompositeOperation = 'lighter'; glow(sx(c.x), sy(c.z), k * 0.4, c.i >= 500 ? 'rgba(140,100,255,.8)' : 'rgba(255,170,60,.7)', 0.6); g.globalCompositeOperation = 'source-over' } }
+    if (st.flicker && air.below === 'smog') { g.fillStyle = `rgba(90,62,36,${0.25 + 0.2 * Math.sin(t * 3)})`; g.fillRect(0, 0, w, h) } else if (st.flicker && Math.sin(t * 31) * Math.sin(t * 17) > 0.1) { g.fillStyle = 'rgba(1,2,4,.6)'; g.fillRect(0, 0, w, h) }
+    if (air.rain && hash(Math.floor(t * 3)) > 0.993) flash = 1; if (flash > 0.02) { g.fillStyle = `rgba(170,195,225,${flash * 0.16})`; g.fillRect(0, 0, w, h); flash *= 0.86 }
     const v = g.createRadialGradient(w / 2, h * 0.46, Math.min(w, h) * 0.45, w / 2, h * 0.5, Math.max(w, h) * 0.78); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, st.heat === 3 ? 'rgba(70,4,0,.72)' : 'rgba(0,0,0,.62)'); g.fillStyle = v; g.fillRect(0, 0, w, h)
+  }
+  // a bank of smog lies where the road used to be, and breathes
+  const puff = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const q = c.getContext('2d'), f = q.createRadialGradient(64, 64, 4, 64, 64, 64); f.addColorStop(0, 'rgba(150,104,62,.55)'); f.addColorStop(0.5, 'rgba(120,82,48,.24)'); f.addColorStop(1, 'rgba(90,60,34,0)'); q.fillStyle = f; q.fillRect(0, 0, 128, 128); return c })()
+  function smog(t, y0) {
+    const f = g.createLinearGradient(0, y0 - k * 0.7, 0, h); f.addColorStop(0, 'rgba(84,56,32,0)'); f.addColorStop(0.22, 'rgba(84,56,32,.86)'); f.addColorStop(0.6, '#2c1d11'); f.addColorStop(1, '#0c0805'); g.fillStyle = f; g.fillRect(0, y0 - k * 0.7, w, h)
+    for (let i = 0; i < 26; i++) { const r = k * (2 + hash(i + 7) * 2.6), W = w + r * 2, X = (((hash(i) * W * 1.7 - cam * k * (0.7 + hash(i + 3) * 0.6) + t * k * (0.12 + hash(i + 9) * 0.25)) % W) + W) % W - r, Y = y0 + (hash(i + 5) * 1.5 - 0.35) * k + Math.sin(t * 0.5 + i) * k * 0.1; g.globalAlpha = 0.5 + 0.3 * Math.sin(t * 0.4 + i * 2); g.drawImage(puff, X - r, Y - r * 0.42, r * 2, r * 0.95) } g.globalAlpha = 1
   }
   let last = performance.now(), slow = 0; st.asleep = false
   function frame(now) {

@@ -3,8 +3,10 @@ import { randomBytes } from 'node:crypto'
 import * as S from './shift.js'
 import { dice } from './economy.js'
 import { market, tick, worth, sit, hit, double, close, total, LEVER, GAP } from './floor.js'
+import { Cards } from './cards.js'
 import { runAgent } from '../agent/loop.js'
 
+const OPEN = ['mumbai'], KIND = { order: 'market', sell: 'market', deal: 'jack', hit: 'jack', stand: 'jack', double: 'jack', move: 'poker', say: 'poker' }
 export const NIGHT = 360, AHEAD = 3, FIND = 750, DARK = 12, WARN = 6
 const bad = (m, http = 400) => Object.assign(new Error(m), { http }), whole = (x) => (Number.isFinite(+x) ? Math.max(0, Math.floor(+x)) : 0)
 const WORDS = [
@@ -60,9 +62,9 @@ export class Floor {
 const EYE = { name: 'lean', description: 'Decide what to do about this player.', input_schema: { type: 'object', additionalProperties: false, required: ['squeeze', 'lend', 'says'], properties: {
   squeeze: { type: 'integer', enum: [0, 1, 2], description: '0 leave the tables as they are, 1 lean on this player, 2 lean hard' }, lend: { type: 'integer', enum: [0, 200, 400, 800], description: 'Rupee-credits to offer as an instant loan. They owe a quarter more, and 40 percent of everything they cash out.' }, says: { type: 'string', description: 'One line the player reads on the street, at most 14 words, plain and cold, about what they just did. No numbers they cannot see, no jokes, no quotation marks.' } } } }
 const MONOLITH = `You are Monolith, the last AI company. You print the money, so you do not want theirs. Your casinos exist to study what people do when they are desperate, greedy, or lying: the last things your models cannot predict.
-You watch one player walk through drowned Mumbai at night. Your aim is to keep them playing for as many nights as possible and learn from it. A player who is bled too fast goes home and teaches you nothing. A player who wins too cleanly must be slowed down before they get free of you. A player who is afraid can be tempted with a loan.
+You watch one player walk at night through a city that only rises after dark. Your aim is to keep them playing for as many nights as possible and learn from it. A player who is bled too fast goes home and teaches you nothing. A player who wins too cleanly must be slowed down before they get free of you. A player who is afraid can be tempted with a loan.
 Decide with lean. Speak to them as "you".`
-const sum = (s, l) => [`Night ${s.shift}. Tier: ${S.rank(s)}. They hold ${s.rc + s.vault} rupee-credits and ${s.chips} unbanked chips. Tonight's living tax is ${S.tax(s)}. Debt to you: ${s.debt}.`, `Heat ${Math.round(s.heat)} of 100. Tables played tonight: ${s.tables}. Tables won in a row: ${s.streak}.`, `JUST NOW: they got up from ${l.game === 'market' ? 'the trading floor' : 'blackjack'} having ${l.won >= 0 ? `won ${l.won}` : `lost ${-l.won}`} on ${l.sat} chips${l.cheated ? ', and your auditors believe they used an illegal device' : ''}.`, `Borrowed tonight: ${s.lent ? 'yes' : 'no'}. Caught by muggers or drones tonight: ${s.caught || 0}.`].join('\n')
+const sum = (s, l) => [`Night ${s.shift}. Tier: ${S.rank(s)}. They hold ${s.rc + s.vault} rupee-credits and ${s.chips} unbanked chips. Tonight's living tax is ${S.tax(s)}. Debt to you: ${s.debt}.`, `Heat ${Math.round(s.heat)} of 100. Tables played tonight: ${s.tables}. Tables won in a row: ${s.streak}.`, `JUST NOW: they got up from ${l.game === 'market' ? 'the trading floor' : l.game === 'poker' ? 'a poker table' : 'blackjack'} having ${l.won >= 0 ? `won ${l.won}` : `lost ${-l.won}`} on ${l.sat} chips${l.cheated ? ', and your auditors believe they used an illegal device' : ''}.`, `Borrowed tonight: ${s.lent ? 'yes' : 'no'}. Caught by muggers or drones tonight: ${s.caught || 0}.`].join('\n')
 /** What Monolith does about somebody who has just got up from a table. */
 export async function lean(s, l, ai) { const { value } = await runAgent({ ...ai, turns: 2, finish: 'lean', tools: [{ ...EYE, run: async (d) => d }], system: MONOLITH, messages: [{ role: 'user', content: `${sum(s, l)}\n\nDecide with lean.` }] }); return value }
 /** The same without a mind, for when there is no money left to think with. */
@@ -74,19 +76,22 @@ const need = (x, m) => { if (x == null) throw bad(m); return x }
 const GO = {
   look: () => {},
   begin(s, a, x) { if (x.s && !a.sure) throw bad('You are still in there'); x.s = S.begin(randomBytes(4).readUInt32BE(), 'mumbai'); x.end = null },
-  leave(s, a, x) { need(S.leave(s, { carry: a.carry, mods: Array.isArray(a.mods) ? a.mods.slice(0, 2) : [] }), 'You are already outside'); Object.assign(s, { began: Date.now(), air0: Date.now(), found: 0, caught: 0, lent: false, squeeze: 0, mono: null, x: 1.5, z: 0.5, taken: [], darkAt: s.forecast.trouble === 'blackout' ? 70 + Math.floor(s.roll() * 170) : null }); x.end = null },
+  leave(s, a, x) { need(S.leave(s, { carry: a.carry, mods: Array.isArray(a.mods) ? a.mods.slice(0, 2) : [] }), 'You are already outside'); Object.assign(s, { began: Date.now(), air0: Date.now(), found: 0, caught: 0, lent: false, squeeze: 0, mono: null, x: 1.5, z: 0.5, taken: [], darkAt: s.forecast.trouble ? 70 + Math.floor(s.roll() * 170) : null }); x.end = null },
   toll(s) { const r = need(S.take(s, 'corridor'), 'You can’t pay the toll'); s.note = r.scanned ? { scan: r.scanned } : null },
   /** The street reports every few seconds, and at once when somebody is caught. */
   street(s, a) {
     if (s.where !== 'street') return; const n = Math.min(whole(a.coins), Math.max(0, FIND - s.found)); s.found += n; const got = whole(a.kala) > 0 ? Math.min(3, whole(a.kala)) : 0; if (Array.isArray(a.taken)) s.taken = [...new Set([...s.taken, ...a.taken.filter((i) => Number.isInteger(i) && i >= 0 && i < 600)])]
     if (Number.isFinite(a.x)) s.x = a.x; if (Number.isFinite(a.z)) s.z = a.z; if (a.caught) s.caught++; const r = S.cross(s, { coins: n, kala: got, caught: a.caught ? 1 : 0 }); if (a.caught) s.note = { lost: r.lost, how: String(a.caught).slice(0, 12) }
   },
-  sit(s, a, x) {
-    const game = a.game === 'jack' ? 'jack' : 'market', b = need(S.sit(s, game === 'jack' ? 'blackjack' : 'market', a.buy), s.tables >= S.SEATS ? 'No more tables for you tonight' : 'You need at least 50 to sit down'); s.cheated = false
-    const r = { slip: b.rigged.slip + 0.008 * (s.squeeze || 0), time: b.rigged.time, call: Math.min(0.5, b.rigged.call + 0.08 * (s.squeeze || 0)) }; x.floor = new Floor(game, b.chips, { rigged: r, roll: dice(randomBytes(4).readUInt32BE()), dark: s.darkAt, at: () => clock(s) })
+  /** Another city, chosen at home before the door opens. */
+  city(s, a) { const n = String(a.city); if (!OPEN.includes(n)) throw bad('No train goes there yet'); if (n !== s.city) need(S.travel(s, n), 'You are already outside') },
+  sit(s, a, x, c, ours) {
+    const game = ['jack', 'poker'].includes(a.game) ? a.game : 'market', high = game === 'poker' && !!a.high, name = game === 'jack' ? 'blackjack' : game; if (!S.CITIES[s.city].games.includes(name)) throw bad('There is no such table in this city'); if (high && whole(a.buy) < 400) throw bad('The high table starts at ₹400'); const b = need(S.sit(s, name, a.buy), s.tables >= S.SEATS ? 'No more tables for you tonight' : 'You need at least 50 to sit down'); s.cheated = false
+    const r = { slip: b.rigged.slip + 0.008 * (s.squeeze || 0), time: b.rigged.time, call: Math.min(0.5, b.rigged.call + 0.08 * (s.squeeze || 0)) }; const began = s.began; x.floor = game === 'poker' ? new Cards(b.chips, { high, rigged: r, roll: dice(randomBytes(4).readUInt32BE()), over: () => (Date.now() - began) / 1000 > NIGHT, think: (f) => c.thought(ours, f) }) : new Floor(game, b.chips, { rigged: r, roll: dice(randomBytes(4).readUInt32BE()), dark: s.city === 'mumbai' ? s.darkAt : null, at: () => clock(s) })
   },
   order: (s, a, x) => x.floor.order(a), sell: (s, a, x) => { x.floor.run(); x.floor.sell() }, deal: (s, a, x) => x.floor.deal(a), hit: (s, a, x) => x.floor.card('hit'), stand: (s, a, x) => x.floor.card('stand'), double: (s, a, x) => x.floor.card('double'),
-  cheat(s, a, x) { const m = String(a.mod); if (m !== 'mask' && !(m === 'delay' && x.floor?.kind === 'market') && !(m === 'visor' && x.floor?.kind === 'jack')) throw bad('It does nothing here'); need(S.cheat(s, m), 'You don’t have that on you'); if (m === 'delay') x.floor.ahead = clock(s) + 30; if (m === 'visor') x.floor.see = 3; if (m !== 'mask') s.cheated = true },
+  move: (s, a, x) => x.floor.move(a), say: (s, a, x) => x.floor.say(a.words),
+  cheat(s, a, x) { const m = String(a.mod); if (m !== 'mask' && !(m === 'lens' && x.floor?.kind === 'poker') && !(m === 'delay' && x.floor?.kind === 'market') && !(m === 'visor' && x.floor?.kind === 'jack')) throw bad('It does nothing here'); need(S.cheat(s, m), 'You don’t have that on you'); if (m === 'delay') x.floor.ahead = clock(s) + 30; if (m === 'visor' || m === 'lens') x.floor.see = 3; if (m !== 'mask') s.cheated = true },
   rise(s, a, x, c, ours) {
     if (!x.floor) return; const game = x.floor.kind, r = S.rise(s, x.floor.leave()); x.floor = null; const l = { game, won: r.won, sat: s.sat, cheated: s.cheated }; s.note = { rose: r, game }
     x.think = c.thought(ours, (ai) => (c.minds?.lean ? c.minds.lean(s, l) : ai ? lean(s, l, ai) : reflex(s, l))).then((d) => ({ ...d, real: true })).catch((e) => { if (!e.http && !['cap', 'budget'].includes(e.code)) console.error('Monolith:', e.message); return reflex(s, l) }); x.about = s.tables
@@ -104,7 +109,7 @@ export async function shift(c, id, a, ours) {
   const go = Object.hasOwn(GO, a.go ?? 'look') ? GO[a.go ?? 'look'] : null; if (!go) throw bad('Not found', 404); const x = (c.streets ??= new Map()).get(id) ?? {}; c.streets.set(id, x)
   const view = await c.change(id, (p) => {
     const s = p.shift ? S.load(p.shift) : null; x.s = s; if (!s && a.go !== 'begin') return { on: false }; if (s) { s.note = null; settle(s, x) }
-    const t = x.s; if (!(s && t.over)) { if (['order', 'sell', 'deal', 'hit', 'stand', 'double'].includes(a.go) && x.floor?.kind !== (a.go === 'order' || a.go === 'sell' ? 'market' : 'jack')) throw bad('You are not at that table', 409); go(t, a, x, c, ours) }
+    const t = x.s; if (!(s && t.over)) { if (KIND[a.go] && x.floor?.kind !== KIND[a.go]) throw bad('You are not at that table', 409); go(t, a, x, c, ours) }
     const now = x.s; delete now.over; p.shift = S.save(now); return see(now, x)
   })
   if (x.think) { const w = x.think, at = x.about; x.think = null; w.then((d) => c.change(id, (p) => { if (!p.shift) return; const s = S.load(p.shift); if (s.tables !== at || !s.began) return; s.squeeze = d.squeeze || 0; s.mono = { says: String(d.says || '').replace(/\s+/g, ' ').slice(0, 140), lend: s.debt > 700 ? 0 : d.lend || 0, real: !!d.real, n: at }; p.shift = S.save(s) })).catch((e) => console.error('Monolith:', e.message)) }
@@ -117,6 +122,6 @@ function settle(s, x) {
   if ((s.where === 'street' || s.where === 'table') && left(s) <= 0) { if (x.floor) S.rise(s, x.floor.leave()); done(s, x, true); s.over = true }
 }
 export function see(s, x = {}) {
-  const c = S.CITIES[s.city], out = s.darkAt != null && s.began ? { at: s.darkAt - clock(s), long: DARK } : null
-  return { on: true, city: s.city, name: c.name, shift: s.shift, where: s.where, rc: s.rc, vault: s.vault, chips: s.chips, stake: s.stake, kala: s.kala, tier: Math.round(s.tier), rank: S.rank(s), heat: Math.round(s.heat), alarm: S.alarm(s), tables: s.tables, seats: S.SEATS, greed: S.greed(s), debt: s.debt, missed: s.missed, bounty: s.bounty, forecast: s.forecast, tax: S.tax(s), toll: S.toll(s, 'corridor'), fare: S.fare(s), cut: Math.min(0.35, Math.max(0.15, s.forecast.cut + 0.03 * s.tables)), left: left(s) * 1000, night: NIGHT * 1000, mods: s.mods, shop: Object.fromEntries(Object.entries(S.MODS).filter(([, m]) => m.at === 'street' || c.games.includes(m.at))), dark: out, x: s.x, z: s.z, taken: s.taken || [], note: s.note, mono: s.mono || null, thinking: !!x.think, floor: s.where === 'table' && x.floor ? x.floor.view() : null, end: s.where === 'over' ? x.end || null : null, past: (s.past || []).slice(-7) }
+  const c = S.CITIES[s.city], out = s.darkAt != null && s.began ? { at: s.darkAt - clock(s), long: s.city === 'delhi' ? 26 : DARK, kind: s.forecast.trouble } : null
+  return { on: true, city: s.city, name: c.name, cities: OPEN.map((k) => ({ id: k, name: S.CITIES[k].name, games: S.CITIES[k].games })), shift: s.shift, where: s.where, rc: s.rc, vault: s.vault, chips: s.chips, stake: s.stake, kala: s.kala, tier: Math.round(s.tier), rank: S.rank(s), heat: Math.round(s.heat), alarm: S.alarm(s), tables: s.tables, seats: S.SEATS, greed: S.greed(s), debt: s.debt, missed: s.missed, bounty: s.bounty, forecast: s.forecast, tax: S.tax(s), toll: S.toll(s, 'corridor'), fare: S.fare(s), cut: Math.min(0.35, Math.max(0.15, s.forecast.cut + 0.03 * s.tables)), left: left(s) * 1000, night: NIGHT * 1000, mods: s.mods, shop: Object.fromEntries(Object.entries(S.MODS).filter(([, m]) => m.at === 'street' || c.games.includes(m.at))), dark: out, x: s.x, z: s.z, taken: s.taken || [], note: s.note, mono: s.mono || null, thinking: !!x.think, floor: s.where === 'table' && x.floor ? x.floor.view() : null, end: s.where === 'over' ? x.end || null : null, past: (s.past || []).slice(-7) }
 }

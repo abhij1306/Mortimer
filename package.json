@@ -1,7 +1,7 @@
 {
   "name": "mortimer",
-  "version": "4.0.0",
-  "description": "Mortimer and the Seven Doors: a run and jump game where every level ends in a game of real game theory against AI agents that talk, bluff and remember you.",
+  "version": "5.0.0",
+  "description": "Mortimer: one night at a time in Indian cities that rise only after dark, run by an AI that prints the money and studies what you do for it.",
   "type": "module",
   "scripts": {
     "start": "node server.js",

@@ -1,5 +1,5 @@
 // Everything you see in the city is made here by code: dirt, fur, neon, cards, chips, and the bodies of those who play.
-import * as T from '/game/lib/three.js';
+import * as T from '/lib/three.js';
 const { RoundedBoxGeometry } = T;
 /** Phones get fewer hairs and simpler surfaces. */
 export const small = Math.min(innerWidth, innerHeight) < 600 || (navigator.hardwareConcurrency ?? 8) < 5;

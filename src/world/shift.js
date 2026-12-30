@@ -13,6 +13,7 @@ export const ROUTES = {
 export const MODS = {
   delay: { kala: 2, heat: 22, at: 'market', says: 'The feed reaches everyone else three seconds late.' },
   visor: { kala: 2, heat: 20, at: 'blackjack', says: 'It sees through the card the House keeps face down, for three hands.' },
+  lens: { kala: 2, heat: 24, at: 'poker', says: 'A camera behind the chairs. You see one rival’s cards, for three hands.' },
   magnet: { kala: 3, heat: 30, at: 'wheel', says: 'The ball leans towards your half of the wheel.' },
   mask: { kala: 2, heat: -35, at: 'street', says: 'Another face for a while. The scanners start again.' },
 }
@@ -39,6 +40,8 @@ export function dawn(s) {
   s.forecast = { hot: c.games[Math.floor(s.roll() * c.games.length)], surge: s.roll() < 0.25 ? 2 : 1, trouble: s.roll() < 0.3 + (s.dark[s.city] ? 0.2 : 0) ? c.trouble : null, cut: 0.15 + 0.2 * s.roll() }
   return s
 }
+/** The night train to another city. The weather there is its own. */
+export function travel(s, city) { const c = CITIES[city]; if (s.where !== 'home' || !c) return null; s.city = city; s.forecast.hot = c.games[Math.floor(s.roll() * c.games.length)]; s.forecast.trouble = s.roll() < 0.3 + (s.dark[city] ? 0.2 : 0) ? c.trouble : null; return s }
 export const tax = (s) => Math.round(TAX * (1 + 0.06 * (s.shift - 1)))
 export const rank = (s) => TIERS.filter(([n]) => s.tier >= n).at(-1)[1]
 export const alarm = (s) => (s.heat >= 85 ? 3 : s.heat >= 55 ? 2 : s.heat >= 25 ? 1 : 0)

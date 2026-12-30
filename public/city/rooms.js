@@ -1,9 +1,9 @@
 // Through his eyes: one renderer for the rooms, and one last pass that dirties the picture.
-import * as T from '/game/lib/three.js';
+import * as T from '/lib/three.js';
 import { small, textures } from '/city/make.js';
-import { Jack, Market } from '/city/eyes.js';
+import { Jack, Market, Poker } from '/city/eyes.js';
 
-const ROOMS = { market: Market, jack: Jack }, tall = innerHeight > innerWidth * 1.05;
+const ROOMS = { market: Market, jack: Jack, poker: Poker }, tall = innerHeight > innerWidth * 1.05;
 export async function rooms(host) {
   await Promise.all(['800 20px Shoulders', '20px Martian', '600 20px Archivo'].map((f) => document.fonts.load(f)));
   const gl = new T.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' }); let ratio = Math.min(devicePixelRatio, small ? 1.6 : 1.75); gl.setPixelRatio(ratio); gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.toneMapping = T.ACESFilmicToneMapping; host.append(gl.domElement); textures();
@@ -33,6 +33,8 @@ export async function rooms(host) {
     if (dt > 0.042 && dt < 0.1 && ++slow > 80 && ratio > 0.8) { ratio = Math.max(0.8, ratio * 0.75); slow = 0; fit(); }
   }
   addEventListener('resize', fit); requestAnimationFrame(frame);
-  const api = { power: 1, room, enter(k) { now = k ? room(k) : null; if (now) { now.power = 1; fit(); } }, pad(r, l) { if (r === right && l === low) return; right = r; low = l; fit(); } };
+  /** Where a point of the room lies on the screen. */
+  const see = (p) => { if (!now || !p) return null; const q = p.clone().project(now.cam); return [(q.x * 0.5 + 0.5) * innerWidth, (0.5 - q.y * 0.5) * innerHeight]; };
+  const api = { power: 1, room, see, enter(k) { now = k ? room(k) : null; if (now) { now.power = 1; fit(); } }, pad(r, l) { if (r === right && l === low) return; right = r; low = l; fit(); } };
   return api;
 }
