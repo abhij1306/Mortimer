@@ -11,13 +11,19 @@ export const CAST = [
   ['Geiger', 'Find people you can trust. Nobody gets out of here alone.', 'You bring people together and hold them to a date. You hate the House more than you love money, but you cannot stand being used.'],
   ['Leech', 'Follow the money. Let the others take the risks.', 'You sell what you hear, to the House and to the others, and you like to be paid first. You are charming about it.'],
 ]
-export const DAYS = 15, GOAL = 40, START = 15
+export const DAYS = 7, GOAL = 40, START = 15, BEFORE = 8 // the others have been here for eight days when Mortimer walks in
+export const SCALE = 100, C = (x) => Math.round(x * SCALE).toLocaleString('en-US') // the engine counts one day's power as 1; at the tables that is 100 coins
 const RULES = { agents: 60, bots: 6, learn: 0.05, stations: 6, supply: 1.35, backing: 0.55, herd: 1.6 }
 
 export function begin(seed) {
   const w = crowd(Object.fromEntries(Object.keys(WAYS).map((k) => [k, 1])), RULES, seed)
   CAST.forEach(([name, owner, soul], i) => Object.assign(w.agents[i * 9 + 4], { name, owner, soul, fixed: true, calm: true, think: 0, diary: [], mail: [], sent: [], met: {} }))
   w.word = ''; w.ears = []; w.history = []
+  const me = named(w, 'Mortimer'), habits = [[25, 'solid', 20], [30, 'bluffer', 25], [20, 'reader', 30], [20, 'solid', 10], [15, 'rock', 30]]
+  for (let d = 0; d < BEFORE; d++) { cast(w).forEach((a, i) => a !== me && choose(w, a, { poker: habits[i - 1][0], style: habits[i - 1][1], trade: habits[i - 1][2], bet: w.roll() < 0.5 + 4 * ((w.tape?.at(-1) ?? 1) - (w.tape?.at(-2) ?? 1)) ? 'up' : 'down' })); pass(w) }
+  if (w.broken != null || cast(w).some((a) => !a.alive || (a !== me && (net(a) < 6 || net(a) > 90))) || backing(w) < 0.54 || backing(w) > 0.7) return begin(seed + 7919) // a city worth walking into
+  const l = w.ledger; l.made += START - me.coins; me.coins = START; l.generated += 1 - me.power; me.power = 1; Object.assign(me, { debt: 0, dark: 0, by: {}, hand: null })
+  for (const a of cast(w)) Object.assign(a, { diary: [], mail: [], sent: [], said: '' }); Object.assign(w, { day: 0, log: [], history: [], letters: [], ears: [], word: '' }); w.house.profit = 0
   return w
 }
 export const cast = (w) => w.agents.filter((a) => a.name)
@@ -40,9 +46,9 @@ export function tip(w) {
 export function learned(w, a) {
   if (!a.alive || (a.sharp ?? 0) < LOOK - 0.01) return null
   const out = coinsOut(w), price = (w.tape || [worthOf(w)]).at(-1), fair = worthOf(w)
-  const l = { ...tip(w), power: Math.round(w.house.power), coins: Math.round(out), cover: w.house.power / out, price, fair, side: fair > price ? 'up' : 'down', gap: Math.abs(Math.log(fair / price)) }
+  const l = { ...tip(w), power: w.house.power, coins: out, cover: w.house.power / out, price, fair, side: fair > price ? 'up' : 'down', gap: Math.abs(Math.log(fair / price)) }
   const x = a.sharp >= WATCH - 0.01 && a.watch ? named(w, a.watch) : null
-  if (x) l.watched = { name: x.name, coins: Math.round(x.coins), power: Math.round(x.power), debt: Math.round(x.debt), did: x.diary.at(-1) || 'nothing yet', sent: x.sent.filter((m) => m.day === w.day).map((m) => ({ to: m.to, coins: m.coins, words: m.words })) }
+  if (x) l.watched = { name: x.name, coins: x.coins, power: x.power, debt: x.debt, did: x.diary.at(-1) || 'nothing yet', sent: x.sent.filter((m) => m.day === w.day).map((m) => ({ to: m.to, coins: m.coins, words: m.words })) }
   return l
 }
 
@@ -54,13 +60,13 @@ export function choose(w, a, d) {
   if (a.think >= WATCH && !a.watch) a.think = LOOK
   a.want = { cash: num(d.cash, 0, 100) / 100, keep: num(d.back, 0, 1e6) }
   a.says = String(d.says || '').replace(/\s+/g, ' ').slice(0, 160); a.note = String(d.note || '').replace(/\s+/g, ' ').slice(0, 260)
-  a.post = (Array.isArray(d.letters) ? d.letters : []).slice(0, 2).map((m) => ({ to: String(m.to), coins: Math.floor(num(m.coins, 0, 1e6)), words: String(m.words || '').replace(/\s+/g, ' ').slice(0, 200) })).filter((m) => m.to !== a.name && (m.words || m.coins))
+  a.post = (Array.isArray(d.letters) ? d.letters : []).slice(0, 2).map((m) => ({ to: String(m.to), coins: Math.floor(num(m.coins, 0, 1e6) * SCALE) / SCALE, words: String(m.words || '').replace(/\s+/g, ' ').slice(0, 200) })).filter((m) => m.to !== a.name && (m.words || m.coins))
 }
 
 /** The House's evening: its cut, one bribe, one line for the whole city. */
 export function rule(w, d) {
   w.r.cut = num(d.cut ?? 10, 5, 25) / 100; w.word = String(d.says || '').slice(0, 160)
-  const a = named(w, d.to), n = Math.floor(num(d.bribe, 0, 150))
+  const a = named(w, d.to), n = Math.floor(num(d.bribe, 0, 150) * SCALE) / SCALE
   if (a?.alive && (n || d.words)) { // a bribe is new coins with nothing behind them: it buys one agent and weakens every coin
     w.ledger.made += n; a.coins += n; a.mail.push({ from: 'The House', coins: n, words: String(d.words || '').slice(0, 200), day: w.day + 1 }); (w.letters ??= []).push({ from: 'The House', to: a.name, coins: n, words: String(d.words || '').slice(0, 200), day: w.day + 1 }); w.paid = { to: a.name, coins: n }
   } else w.paid = null
@@ -69,7 +75,7 @@ export function rule(w, d) {
 /** A letter: the coins in it move at once, the words are only words. */
 export function send(w, a, m, today = w.day + 1) {
   const to = m.to === 'The House' ? null : named(w, m.to); if (m.to !== 'The House' && !to?.alive) return false
-  const n = to ? Math.min(m.coins, Math.floor(a.coins)) : 0, letter = { from: a.name, to: m.to, coins: n, words: m.words, day: today }
+  const n = to ? Math.min(m.coins, Math.floor(a.coins * SCALE) / SCALE) : 0, letter = { from: a.name, to: m.to, coins: n, words: m.words, day: today }
   if (to) { a.coins -= n; to.coins += n; to.mail.push({ from: a.name, coins: n, words: m.words, day: today }) }
   a.sent.push({ to: m.to, coins: n, words: m.words, day: today }); (w.letters ??= []).push(letter)
   if (!to || w.roll() < 0.3) { letter.heard = true; w.ears.push(letter) }
@@ -85,7 +91,7 @@ export function pass(w) { // the letters go out, then the day happens
   for (const a of people) {
     const p = a.plan || {}, f = (x) => Math.round((x || 0) * 100), broken = w.broken != null
     a.said = a.says
-    a.diary.push(`Day ${w.day}: poker ${f(p.poker)}%${p.poker ? ` as ${p.style}` : ''}, market ${f(p.trade)}%${p.trade ? ` on ${p.view}` : ''}, wheel ${f(p.wheel)}%, thinking ${(a.think || 0).toFixed(1)}${a.leave ? `, cashed out ${f(a.leave)}%` : ''}. Games ${a.got >= 0 ? 'won' : 'lost'} ${Math.abs(a.got || 0).toFixed(1)}. ${a.alive ? `Worth ${before.get(a).toFixed(1)} before, ${net(a, broken).toFixed(1)} after` : 'Died'}.`)
+    a.diary.push(`Day ${w.day}: poker ${f(p.poker)}%${p.poker ? ` as ${p.style}` : ''}, market ${f(p.trade)}%${p.trade ? ` on ${p.view}` : ''}, wheel ${f(p.wheel)}%, thinking ${C(a.think || 0)}${a.leave ? `, cashed out ${f(a.leave)}%` : ''}. Games ${a.got >= 0 ? 'won' : 'lost'} ${C(Math.abs(a.got || 0))}.${a.felt ? ` ${a.felt}` : ''} ${a.alive ? `Worth ${C(before.get(a))} before, ${C(net(a, broken))} after` : 'Died'}.`); a.felt = ''
     a.mail = a.mail.filter((m) => m.day >= w.day - 4).slice(-8); a.sent = a.sent.slice(-12); a.diary = a.diary.slice(-6)
   }
   w.history.push({ day: w.day, alive: living(w).length, cut: w.r.cut, price: w.tape?.at(-1), queue: w.queue, paid: w.paid, worth: Object.fromEntries(cast(w).map((a) => [a.name, Math.round(net(a, w.broken != null))])) })
