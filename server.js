@@ -30,7 +30,7 @@ const DATA = process.env.DATA || 'data', PORT = +(process.env.PORT || 8080), bad
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
 const FILES = new Set(['index.html', 'style.css', 'app.js', 'feed.js', 'views.js', 'charts.js', 'grave.js', 'plain.js', 'rule.js', 'terms.js', 'today.js', 'stage.js', 'show.js', 'deeds.js', 'talk.js', 'eyes.js', 'faces.js', 'school.js', 'eye.js', 'dom.js', 'fonts/shoulders.woff2', 'fonts/martian.woff2', 'fonts/archivo.woff2']);
 const GAME_FILES = new Set(['index.html', 'style.css', 'main.js', 'kit.js', 'track.js', 'stage.js', 'rooms.js', 'sound.js', 'lib/three.js'].map((f) => `game/${f}`));
-const CITY_FILES = new Set(['index.html', 'style.css', 'main.js', 'kit.js', 'night.js', 'street.jpg', 'room.jpg', 'train.jpg'].map((f) => `city/${f}`));
+const CITY_FILES = new Set(['index.html', 'style.css', 'main.js', 'kit.js', 'night.js', 'make.js', 'spots.js', 'strip.js', 'eyes.js', 'stage.js', 'sound.js'].map((f) => `city/${f}`).concat('game/lib/three.js'));
 await mkdir(DATA, { recursive: true });
 /** The owner's code is made once and kept in a file only this machine's user can read. */
 let CODE = process.env.OWNER_CODE || (await readFile(`${DATA}/owner-code`, 'utf8').then((s) => s.trim(), async () => { const c = randomBytes(12).toString('hex'); await writeFile(`${DATA}/owner-code`, c, { mode: 0o600 }); return c; }));
