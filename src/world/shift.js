@@ -5,11 +5,15 @@ import { dice, clamp } from './economy.js'
 export const TAX = 520, START = 1000, SEATS = 4, AIR = 0.5 // rupee-credits; air is paid by the second, outside
 export const TIERS = [[0, 'Slum'], [25, 'Street'], [50, 'Floor'], [80, 'Penthouse']]
 export const GREED = [1, 1.3, 1.7, 2.2]
+/** How often the gate of the paid road finds a gun. */
+export const SCAN = 0.3
 /** One stretch of the city. The street is played by hand: these are what a careful player finds there, for the sums. */
 export const ROUTES = {
   corridor: { toll: 40, coins: [188, 238], danger: 0, kala: [0, 0] },
   alley: { toll: 0, coins: [228, 308], danger: 0.3, kala: [1, 2] },
 }
+/** The gun and what it costs. Noise is paid for in heat. */
+export const GUN = 160, BULLETS = 6, BOX = 70, SHOT = 3, PUFF = 2
 export const MODS = {
   delay: { kala: 2, heat: 22, at: 'market', says: 'The feed reaches everyone else three seconds late.' },
   visor: { kala: 2, heat: 20, at: 'blackjack', says: 'It sees through the card the House keeps face down, for three hands.' },
@@ -28,11 +32,11 @@ const between = (s, [a, b]) => a + (b - a) * s.roll()
 const log = (s, what, n = 0) => { s.log.push({ shift: s.shift, what, n: Math.round(n) }); return s }
 
 export function begin(seed = 1, city = 'mumbai') {
-  const s = { city, shift: 0, rc: START, vault: 0, chips: 0, stake: 0, kala: 0, tier: 25, heat: 0, tables: 0, streak: 0, debt: 0, missed: 0, bounty: false, dark: {}, shorts: [], mods: [], log: [], where: 'home', roll: dice(seed) }
+  const s = { city, shift: 0, rc: START, vault: 0, chips: 0, stake: 0, kala: 0, tier: 25, heat: 0, tables: 0, streak: 0, debt: 0, missed: 0, bounty: false, gun: true, ammo: 5, dark: {}, shorts: [], mods: [], log: [], where: 'home', roll: dice(seed) }
   return dawn(s)
 }
 export const save = (s) => JSON.stringify({ ...s, roll: s.roll.at() })
-export const load = (text) => { const s = JSON.parse(text); s.roll = dice(s.roll); return s }
+export const load = (text) => { const s = JSON.parse(text); s.roll = dice(s.roll); if (s.gun == null) { s.gun = true; s.ammo = 5 } s.opened ??= []; return s }
 
 /** The morning: what the city will cost tonight. */
 export function dawn(s) {
@@ -59,20 +63,43 @@ export function toll(s, way) { const r = ROUTES[way]; return Math.round((r?.toll
 /** Chooses a way across. The collar shuts the corridor for anyone who has missed a payment and cannot pay double. */
 export function take(s, way) {
   const cost = toll(s, way); if (s.where !== 'street' || !ROUTES[way] || cost > s.rc) return null
-  s.rc -= cost; s.way = way; let scanned = 0
+  s.rc -= cost; s.way = way; let scanned = 0, gun = false
   if (way === 'corridor' && s.kala > 0 && s.roll() < 0.25) { scanned = s.kala; s.kala = 0; warm(s, 15); log(s, 'scanned') } // the paid road has a gate that looks into pockets
-  return { cost, scanned, danger: danger(s, way), coins: Math.round(between(s, ROUTES[way].coins)), kala: Math.round(between(s, ROUTES[way].kala)) }
+  if (way === 'corridor' && s.gun && s.roll() < SCAN) { gun = true; s.gun = false; s.ammo = 0; warm(s, 12); log(s, 'disarmed') }
+  return { cost, scanned, gun, danger: danger(s, way), coins: Math.round(between(s, ROUTES[way].coins)), kala: Math.round(between(s, ROUTES[way].kala)) }
 }
 /** How likely one stretch of street is to go wrong for somebody careless. Chips on you make it worse. */
 export const danger = (s, way = s.way) => clamp((ROUTES[way]?.danger || 0) + (way === 'alley' ? Math.min(0.3, s.chips / 8000) + 0.05 * s.tables + (s.forecast.trouble ? 0.08 : 0) + (s.dark[s.city] ? 0.1 : 0) : 0) + (s.bounty ? 0.2 : 0) + (alarm(s) === 3 ? 0.25 : 0), 0, 0.85)
+/** Home sells iron like bread. */
+export function arm(s, what) {
+  const cost = what === 'gun' ? GUN : BOX; if (s.where !== 'home' || cost > s.rc || (what === 'gun' ? s.gun : !s.gun || s.ammo >= 18)) return null
+  s.rc -= cost; if (what === 'gun') { s.gun = true; s.ammo = 3 } else s.ammo += BULLETS; return cost
+}
+/** What the noise did: bullets gone, people who heard it, air burnt by running for his life. */
+export function fire(s, { shots = 0, guards = 0, drones = 0, puffs = 0, cut = false } = {}) {
+  if (s.where !== 'street') return null; const n = Math.min(whole(shots), s.gun ? s.ammo || 0 : 0); s.ammo = (s.ammo || 0) - n; warm(s, n * SHOT + Math.min(3, whole(guards)) * 9 + Math.min(3, whole(drones)) * 4 + (cut ? 10 : 0)); const air = Math.min(s.rc, Math.min(20, whole(puffs)) * PUFF); s.rc -= air; s.air = (s.air || 0) + air; return { shots: n, air }
+}
+/** Something locked, broken open. What was in it is the city's business until it is open. */
+export function crack(s) {
+  if (s.where !== 'street') return null; warm(s, 4); const x = s.roll(); if (x < 0.5) { const n = Math.round(50 + 80 * s.roll()); s.rc += n; return { rc: n } } if (x < 0.72 && s.gun) { s.ammo += 3; return { ammo: 3 } } if (x < 0.9) { s.kala++; return { kala: 1 } } warm(s, 10); return { alarm: true }
+}
+/** Two people who live off the same streets meet, and choose at the same moment. */
+export function meet(s, you, him) {
+  if (s.where !== 'street') return null; const all = s.rc + s.chips, r = { you, him, rc: 0, kala: 0, lost: 0 }
+  if (you === 'walk') return r
+  if (you === 'share' && him === 'share') { r.rc = 90; r.kala = 1 } else if (you === 'rob' && him === 'share') { r.rc = 200; warm(s, 8) } else if (you === 'share' && him === 'rob') r.lost = Math.min(260, Math.round(all * 0.2)); else { r.lost = Math.min(60, all); r.shots = Math.min(1, s.gun ? s.ammo : 0); if (s.gun) s.ammo -= r.shots; else r.lost = Math.min(140, all); warm(s, 6) }
+  s.rc += r.rc; s.kala += r.kala; const a = Math.min(s.rc, r.lost), b = r.lost - a; s.rc -= a; s.chips -= b; s.stake = Math.min(s.stake, s.chips); log(s, `met, ${you} and ${him}`, r.rc - r.lost); return r
+}
 /** The street reports back: what was picked up and how often the player was caught. */
 export function cross(s, { coins = 0, kala = 0, caught = 0 } = {}) {
   if (s.where !== 'street') return null
-  s.rc += whole(coins); s.kala += whole(kala); let lost = 0
-  for (let i = 0; i < Math.min(3, whole(caught)); i++) { const n = Math.round(s.chips * 0.3), m = Math.round(s.rc * 0.1); s.chips -= n; s.rc -= m; s.stake = Math.min(s.stake, s.chips); lost += n + m }
+  s.rc += whole(coins); s.kala += whole(kala); let lost = 0; const took = { rc: 0, chips: 0, stake: s.stake }
+  for (let i = 0; i < Math.min(3, whole(caught)); i++) { const n = Math.round(s.chips * 0.3), m = Math.round(s.rc * 0.1); s.chips -= n; s.rc -= m; s.stake = Math.min(s.stake, s.chips); lost += n + m; took.rc += m; took.chips += n }
   if (lost) log(s, 'robbed', -lost)
-  return { lost }
+  took.stake -= s.stake; return { lost, took }
 }
+/** He got it back. */
+export function back(s, took) { s.rc += took.rc; s.chips += took.chips; s.stake += took.stake; return took.rc + took.chips }
 
 /** Buys in. Rupees become chips, and chips pay for nothing but more play. */
 export function sit(s, game, buy) {

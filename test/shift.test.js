@@ -45,3 +45,14 @@ test('at full heat the terminal takes everything', () => {
 test('a saved night goes on with the same dice', () => {
   const s = S.begin(9); S.leave(s); const t = S.load(S.save(s)); assert.deepEqual(S.take(s, 'alley'), S.take(t, 'alley'))
 })
+test('a gun costs money, bullets run out, and noise is heard', () => {
+  const s = S.begin(3); assert.equal(s.ammo, 5); assert.equal(S.arm(s, 'gun'), null); assert.equal(S.arm(s, 'ammo'), S.BOX); assert.equal(s.ammo, 11); assert.equal(s.rc, S.START - S.BOX); S.leave(s); const h = s.heat
+  assert.equal(S.fire(s, { shots: 99, puffs: 2 }).shots, 11); assert.equal(s.ammo, 0); assert.ok(s.heat > h + 20); assert.equal(s.rc, S.START - S.BOX - 2 * S.PUFF); assert.equal(S.arm(s, 'ammo'), null)
+})
+test('the paid road finds a gun about as often as it says', () => {
+  let n = 0; for (let i = 1; i <= 600; i++) { const s = S.begin(i); S.leave(s); if (S.take(s, 'corridor').gun) { n++; assert.equal(s.gun, false); assert.equal(s.ammo, 0) } } assert.ok(Math.abs(n / 600 - S.SCAN) < 0.07, n / 600)
+})
+test('what a mugger took can be won back whole, and meeting Vulture never makes money from nothing twice', () => {
+  const s = S.begin(5); S.leave(s); S.sit(s, 'market', 400); S.rise(s, 500); const a = [s.rc, s.chips, s.stake], r = S.cross(s, { caught: 1 }); assert.ok(r.lost > 0); S.back(s, r.took); assert.deepEqual([s.rc, s.chips, s.stake], a)
+  const all = () => s.rc + s.chips; let was = all(); assert.equal(S.meet(s, 'walk', 'rob').lost, 0); S.meet(s, 'share', 'share'); assert.equal(all(), was + 90); was = all(); const m = S.meet(s, 'share', 'rob'); assert.equal(all(), was - m.lost); was = all(); S.meet(s, 'rob', 'rob'); assert.ok(all() < was); assert.ok(s.rc >= 0 && s.chips >= 0 && s.stake <= s.chips)
+})

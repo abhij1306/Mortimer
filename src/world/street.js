@@ -7,7 +7,7 @@ import { Cards } from './cards.js'
 import { runAgent } from '../agent/loop.js'
 
 const OPEN = ['mumbai'], KIND = { order: 'market', sell: 'market', deal: 'jack', hit: 'jack', stand: 'jack', double: 'jack', move: 'poker', say: 'poker' }
-export const NIGHT = 360, AHEAD = 3, FIND = 750, DARK = 12, WARN = 6
+export const NIGHT = 360, AHEAD = 3, FIND = 650, DARK = 12, WARN = 6
 const bad = (m, http = 400) => Object.assign(new Error(m), { http }), whole = (x) => (Number.isFinite(+x) ? Math.max(0, Math.floor(+x)) : 0)
 const WORDS = [
   [[-1, 'A tower in Parel has gone dark.'], [1, 'Monolith buys back a block of air futures.'], [-1, 'Two hundred default on their pods in Dharavi.'], [1, 'Surge pricing lifted on the harbour line.'], [-1, 'Seawater is in the servers at Nariman Point.'], [1, 'Clearing doubles its limits for the night.'], [-1, 'The pumps have stopped at Worli.'], [1, 'Power is back on the lower floors.']],
@@ -67,7 +67,19 @@ Decide with lean. Speak to them as "you".`
 const sum = (s, l) => [`Night ${s.shift}. Tier: ${S.rank(s)}. They hold ${s.rc + s.vault} rupee-credits and ${s.chips} unbanked chips. Tonight's living tax is ${S.tax(s)}. Debt to you: ${s.debt}.`, `Heat ${Math.round(s.heat)} of 100. Tables played tonight: ${s.tables}. Tables won in a row: ${s.streak}.`, `JUST NOW: they got up from ${l.game === 'market' ? 'the trading floor' : l.game === 'poker' ? 'a poker table' : 'blackjack'} having ${l.won >= 0 ? `won ${l.won}` : `lost ${-l.won}`} on ${l.sat} chips${l.cheated ? ', and your auditors believe they used an illegal device' : ''}.`, `Borrowed tonight: ${s.lent ? 'yes' : 'no'}. Caught by muggers or drones tonight: ${s.caught || 0}.`].join('\n')
 /** What Monolith does about somebody who has just got up from a table. */
 export async function lean(s, l, ai) { const { value } = await runAgent({ ...ai, turns: 2, finish: 'lean', tools: [{ ...EYE, run: async (d) => d }], system: MONOLITH, messages: [{ role: 'user', content: `${sum(s, l)}\n\nDecide with lean.` }] }); return value }
-/** The same without a mind, for when there is no money left to think with. */
+/** Another player's agent, who works the same streets. It decides before you meet, and it remembers every time. */
+const PLAN = { name: 'plan', description: 'Decide how tonight’s meeting goes.', input_schema: { type: 'object', additionalProperties: false, required: ['do', 'says'], properties: { do: { type: 'string', enum: ['share', 'rob'], description: 'What you will really do. It is locked in now.' }, says: { type: 'string', description: 'What you say to them first, at most 16 words, in your own voice. It may be true or a lie. No quotation marks.' } } } }
+const VULTURE = `You are Vulture, an agent who works the drowned streets of Mumbai at night for somebody else's money, like the player does. You are dry, quick and polite, and you count everything.
+Most nights you two meet once. You both choose at the same moment, without seeing the other's choice.
+You both share: 90 each and a piece of data. One robs while the other shares: the robber takes about 200. You both rob: you both bleed for nothing.
+You will probably meet again tomorrow, and they remember too. You want the most money over many nights, not only tonight. If they have robbed you, that matters. If they always share, they can be milked once in a while, and that has a price.
+Decide with plan. Speak to them as "you".`
+const memory = (s) => (s.known ?? []).slice(-6)
+export async function connive(s, ai) { const { value } = await runAgent({ ...ai, turns: 2, finish: 'plan', tools: [{ ...PLAN, run: async (d) => d }], system: VULTURE, messages: [{ role: 'user', content: `Night ${s.shift}. They carry about ${Math.round((s.rc + s.chips) / 100) * 100} and ${s.gun ? 'a gun' : 'no gun'}.\n${memory(s).length ? `What happened before: ${memory(s).map((m) => `night ${m.night}: they chose ${m.you}, you chose ${m.him}`).join('; ')}.` : 'You have never met.'}\n\nDecide with plan.` }] }); return value }
+/** What Vulture does from habit: give as it got, with a grudge that fades. */
+export const hunch = (s) => { const l = memory(s).at(-1); return !l ? { do: 'share', says: 'Same streets, same landlord. There is enough here for two.' } : l.you === 'rob' ? { do: 'rob', says: 'You again. I kept count, you know.' } : { do: (s.shift * 7) % 4 === 0 ? 'rob' : 'share', says: 'We did well last time. Shall we again?' } }
+function scheme(s, x, c, ours) { const n = s.shift; x.plot = c.thought(ours, (ai) => (c.minds?.connive ? c.minds.connive(s) : ai ? connive(s, ai) : hunch(s))).then((d) => ({ do: d.do === 'rob' ? 'rob' : 'share', says: String(d.says || '').replace(/\s+/g, ' ').slice(0, 140), real: true })).catch((e) => { if (!e.http && !['cap', 'budget'].includes(e.code)) console.error('Vulture:', e.message); return hunch(s) }); x.night = n }
+/** Monolith without a mind, for when there is no money left to think with. */
 export const reflex = (s, l) => ({ squeeze: l.won > l.sat * 0.6 ? 1 : 0, lend: s.rc + s.vault < S.tax(s) * 0.5 && !s.debt ? 400 : 0, says: l.won > 0 ? 'You are ahead. Ahead is where people make mistakes.' : 'You can stop. You will not.' })
 
 // ---- what a visitor can do. `p` is the visitor's file, `s` the night, `c` the city that keeps both.
@@ -76,12 +88,16 @@ const need = (x, m) => { if (x == null) throw bad(m); return x }
 const GO = {
   look: () => {},
   begin(s, a, x) { if (x.s && !a.sure) throw bad('You are still in there'); x.s = S.begin(randomBytes(4).readUInt32BE(), 'mumbai'); x.end = null },
-  leave(s, a, x) { need(S.leave(s, { carry: a.carry, mods: Array.isArray(a.mods) ? a.mods.slice(0, 2) : [] }), 'You are already outside'); Object.assign(s, { began: Date.now(), air0: Date.now(), found: 0, caught: 0, lent: false, squeeze: 0, mono: null, x: 1.5, z: 0.5, taken: [], darkAt: s.forecast.trouble ? 70 + Math.floor(s.roll() * 170) : null }); x.end = null },
-  toll(s) { const r = need(S.take(s, 'corridor'), 'You can’t pay the toll'); s.note = r.scanned ? { scan: r.scanned } : null },
+  leave(s, a, x, c, ours) { need(S.leave(s, { carry: a.carry, mods: Array.isArray(a.mods) ? a.mods.slice(0, 2) : [] }), 'You are already outside'); Object.assign(s, { began: Date.now(), air0: Date.now(), found: 0, caught: 0, opened: [], took: null, rival: { at: Math.floor(s.roll() * 3) }, lent: false, squeeze: 0, mono: null, x: 1.5, z: 0.5, taken: [], darkAt: s.forecast.trouble ? 70 + Math.floor(s.roll() * 170) : null }); x.end = null; scheme(s, x, c, ours) },
+  toll(s) { const r = need(S.take(s, 'corridor'), 'You can’t pay the toll'); s.note = r.scanned || r.gun ? { scan: r.scanned, gun: r.gun } : null },
+  arm(s, a) { need(S.arm(s, a.what === 'gun' ? 'gun' : 'ammo'), 'You can’t buy that now') },
+  crack(s, a) { const i = Number(a.i); if (!Number.isInteger(i) || i < 0 || i > 9 || s.opened.includes(i)) throw bad('It is empty'); s.note = { crate: need(S.crack(s), 'You are not outside') }; s.opened.push(i) },
+  /** Vulture chose before you did. Nothing you do now can change it. */
+  meet(s, a) { const r = s.rival; if (s.where !== 'street' || !r || r.met) throw bad('There is nobody there'); const you = ['share', 'rob'].includes(a.how) ? a.how : 'walk', him = r.plan?.do ?? hunch(s).do; r.met = true; const m = S.meet(s, you, him); s.note = { met: m }; if (you !== 'walk') (s.known ??= []).push({ night: s.shift, you, him }); if (m.lost) s.took = null },
   /** The street reports every few seconds, and at once when somebody is caught. */
   street(s, a) {
-    if (s.where !== 'street') return; const n = Math.min(whole(a.coins), Math.max(0, FIND - s.found)); s.found += n; const got = whole(a.kala) > 0 ? Math.min(3, whole(a.kala)) : 0; if (Array.isArray(a.taken)) s.taken = [...new Set([...s.taken, ...a.taken.filter((i) => Number.isInteger(i) && i >= 0 && i < 600)])]
-    if (Number.isFinite(a.x)) s.x = a.x; if (Number.isFinite(a.z)) s.z = a.z; if (a.caught) s.caught++; const r = S.cross(s, { coins: n, kala: got, caught: a.caught ? 1 : 0 }); if (a.caught) s.note = { lost: r.lost, how: String(a.caught).slice(0, 12) }
+    if (s.where !== 'street') return; if (a.shots || a.puffs || a.guards || a.drones || a.cut) S.fire(s, a); if (a.back && s.took) { s.note = { back: S.back(s, s.took) }; s.took = null } if (a.lost) s.took = null; const n = Math.min(whole(a.coins), Math.max(0, FIND - s.found)); s.found += n; const got = whole(a.kala) > 0 ? Math.min(3, whole(a.kala)) : 0; if (Array.isArray(a.taken)) s.taken = [...new Set([...s.taken, ...a.taken.filter((i) => Number.isInteger(i) && i >= 0 && i < 600)])]
+    if (Number.isFinite(a.x)) s.x = a.x; if (Number.isFinite(a.z)) s.z = a.z; if (a.caught) s.caught++; const r = S.cross(s, { coins: n, kala: got, caught: a.caught ? 1 : 0 }); if (a.caught) s.note = { lost: r.lost, how: String(a.caught).slice(0, 12) }; s.took = a.caught === 'mugger' && r.lost ? r.took : s.took; if (a.caught === 'guard' && s.gun) { s.note.ammo = s.ammo; s.ammo = 0 }
   },
   /** Another city, chosen at home before the door opens. */
   city(s, a) { const n = String(a.city); if (!OPEN.includes(n)) throw bad('No train goes there yet'); if (n !== s.city) need(S.travel(s, n), 'You are already outside') },
@@ -113,6 +129,7 @@ export async function shift(c, id, a, ours) {
     const now = x.s; delete now.over; p.shift = S.save(now); return see(now, x)
   })
   if (x.think) { const w = x.think, at = x.about; x.think = null; w.then((d) => c.change(id, (p) => { if (!p.shift) return; const s = S.load(p.shift); if (s.tables !== at || !s.began) return; s.squeeze = d.squeeze || 0; s.mono = { says: String(d.says || '').replace(/\s+/g, ' ').slice(0, 140), lend: s.debt > 700 ? 0 : d.lend || 0, real: !!d.real, n: at }; p.shift = S.save(s) })).catch((e) => console.error('Monolith:', e.message)) }
+  if (x.plot) { const w = x.plot, n = x.night; x.plot = null; w.then((d) => c.change(id, (p) => { if (!p.shift) return; const s = S.load(p.shift); if (s.shift !== n || !s.rival || s.rival.met) return; s.rival.plan = d; p.shift = S.save(s) })).catch((e) => console.error('Vulture:', e.message)) }
   return view
 }
 /** What time did to the night since the last look. */
@@ -123,5 +140,5 @@ function settle(s, x) {
 }
 export function see(s, x = {}) {
   const c = S.CITIES[s.city], out = s.darkAt != null && s.began ? { at: s.darkAt - clock(s), long: s.city === 'delhi' ? 26 : DARK, kind: s.forecast.trouble } : null
-  return { on: true, city: s.city, name: c.name, cities: OPEN.map((k) => ({ id: k, name: S.CITIES[k].name, games: S.CITIES[k].games })), shift: s.shift, where: s.where, rc: s.rc, vault: s.vault, chips: s.chips, stake: s.stake, kala: s.kala, tier: Math.round(s.tier), rank: S.rank(s), heat: Math.round(s.heat), alarm: S.alarm(s), tables: s.tables, seats: S.SEATS, greed: S.greed(s), debt: s.debt, missed: s.missed, bounty: s.bounty, forecast: s.forecast, tax: S.tax(s), toll: S.toll(s, 'corridor'), fare: S.fare(s), cut: Math.min(0.35, Math.max(0.15, s.forecast.cut + 0.03 * s.tables)), left: left(s) * 1000, night: NIGHT * 1000, mods: s.mods, shop: Object.fromEntries(Object.entries(S.MODS).filter(([, m]) => m.at === 'street' || c.games.includes(m.at))), dark: out, x: s.x, z: s.z, taken: s.taken || [], note: s.note, mono: s.mono || null, thinking: !!x.think, floor: s.where === 'table' && x.floor ? x.floor.view() : null, end: s.where === 'over' ? x.end || null : null, past: (s.past || []).slice(-7) }
+  return { on: true, city: s.city, name: c.name, cities: OPEN.map((k) => ({ id: k, name: S.CITIES[k].name, games: S.CITIES[k].games })), shift: s.shift, where: s.where, rc: s.rc, vault: s.vault, chips: s.chips, stake: s.stake, kala: s.kala, tier: Math.round(s.tier), rank: S.rank(s), heat: Math.round(s.heat), alarm: S.alarm(s), tables: s.tables, seats: S.SEATS, greed: S.greed(s), debt: s.debt, missed: s.missed, bounty: s.bounty, forecast: s.forecast, tax: S.tax(s), toll: S.toll(s, 'corridor'), fare: S.fare(s), cut: Math.min(0.35, Math.max(0.15, s.forecast.cut + 0.03 * s.tables)), left: left(s) * 1000, night: NIGHT * 1000, mods: s.mods, gun: !!s.gun, ammo: s.ammo || 0, arms: { gun: S.GUN, box: S.BOX, n: S.BULLETS }, scan: S.SCAN, opened: s.opened || [], took: !!s.took, rival: s.rival && s.began ? { at: s.rival.at, met: !!s.rival.met, says: s.rival.plan?.says ?? hunch(s).says, real: !!s.rival.plan?.real, last: memory(s).at(-1) ?? null, times: (s.known ?? []).length } : null, shop: Object.fromEntries(Object.entries(S.MODS).filter(([, m]) => m.at === 'street' || c.games.includes(m.at))), dark: out, x: s.x, z: s.z, taken: s.taken || [], note: s.note, mono: s.mono || null, thinking: !!x.think, floor: s.where === 'table' && x.floor ? x.floor.view() : null, end: s.where === 'over' ? x.end || null : null, past: (s.past || []).slice(-7) }
 }
