@@ -213,7 +213,7 @@ function poker() {
 
 // ---- the blind auction
 function auction() {
-  const trio = el('div', { class: 'trio' }), flat3 = !eyes || innerHeight > innerWidth * 1.05, top = el('div', { class: 'line' }), info = el('div', { class: 'lot' }), acts = el('div', { style: 'display:grid;gap:.5rem' }), tags = el('div', { class: 'tags' }), me = { box: el('div', { class: 'desk cards' }, flat3 && trio, top, info, acts) }, heads = new Map(); let live = true, seen = 0, sold = 0, bid = 0; app.append(tags); if (eyes) eyes.power = 1
+  const trio = el('div', { class: 'trio' }), flat3 = !eyes || innerHeight > innerWidth * 1.05 || innerHeight <= 480, top = el('div', { class: 'line' }), info = el('div', { class: 'lot' }), acts = el('div', { style: 'display:grid;gap:.5rem' }), tags = el('div', { class: 'tags' }), me = { box: el('div', { class: 'desk cards hall' }, flat3 && trio, top, info, acts) }, heads = new Map(); let live = true, seen = 0, sold = 0, bid = 0; app.append(tags); if (eyes) eyes.power = 1
   function place() { if (!live) return; requestAnimationFrame(place); if (flat3) return; for (const [name, t] of heads) { const p = eyes.see(eyes.room('auction').head(name)), w = t.offsetWidth / 2; if (p) t.style.transform = `translate(${Math.min(innerWidth - w * 2 - 6, Math.max(6, p[0] - w))}px, ${p[1]}px)` } }
   requestAnimationFrame(place); me.gone = () => { live = false; tags.remove() }
   me.draw = (f) => {
