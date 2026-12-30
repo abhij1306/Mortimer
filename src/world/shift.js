@@ -2,16 +2,17 @@
 // Only rules and numbers live here. The street and the tables are played by hand and report what happened.
 import { dice, clamp } from './economy.js'
 
-export const TAX = 600, START = 1000, SEATS = 3 // rupee-credits
+export const TAX = 520, START = 1000, SEATS = 4, AIR = 0.5 // rupee-credits; air is paid by the second, outside
 export const TIERS = [[0, 'Slum'], [25, 'Street'], [50, 'Floor'], [80, 'Penthouse']]
 export const GREED = [1, 1.3, 1.7, 2.2]
+/** One stretch of the city. The street is played by hand: these are what a careful player finds there, for the sums. */
 export const ROUTES = {
-  corridor: { toll: 60, coins: [255, 335], danger: 0, kala: [0, 0] },
-  alley: { toll: 0, coins: [250, 390], danger: 0.3, kala: [1, 3] },
+  corridor: { toll: 40, coins: [188, 238], danger: 0, kala: [0, 0] },
+  alley: { toll: 0, coins: [228, 308], danger: 0.3, kala: [1, 2] },
 }
 export const MODS = {
-  delay: { kala: 2, heat: 22, at: 'market', says: 'The feed reaches everyone else two seconds late.' },
-  visor: { kala: 2, heat: 20, at: 'poker', says: 'One rival at a time, it shows you who is bluffing.' },
+  delay: { kala: 2, heat: 22, at: 'market', says: 'The feed reaches everyone else three seconds late.' },
+  visor: { kala: 2, heat: 20, at: 'blackjack', says: 'It sees through the card the House keeps face down, for three hands.' },
   magnet: { kala: 3, heat: 30, at: 'wheel', says: 'The ball leans towards your half of the wheel.' },
   mask: { kala: 2, heat: -35, at: 'street', says: 'Another face for a while. The scanners start again.' },
 }
@@ -55,7 +56,9 @@ export function toll(s, way) { const r = ROUTES[way]; return Math.round((r?.toll
 /** Chooses a way across. The collar shuts the corridor for anyone who has missed a payment and cannot pay double. */
 export function take(s, way) {
   const cost = toll(s, way); if (s.where !== 'street' || !ROUTES[way] || cost > s.rc) return null
-  s.rc -= cost; s.way = way; return { cost, danger: danger(s, way), coins: Math.round(between(s, ROUTES[way].coins)), kala: Math.round(between(s, ROUTES[way].kala)) }
+  s.rc -= cost; s.way = way; let scanned = 0
+  if (way === 'corridor' && s.kala > 0 && s.roll() < 0.25) { scanned = s.kala; s.kala = 0; warm(s, 15); log(s, 'scanned') } // the paid road has a gate that looks into pockets
+  return { cost, scanned, danger: danger(s, way), coins: Math.round(between(s, ROUTES[way].coins)), kala: Math.round(between(s, ROUTES[way].kala)) }
 }
 /** How likely one stretch of street is to go wrong for somebody careless. Chips on you make it worse. */
 export const danger = (s, way = s.way) => clamp((ROUTES[way]?.danger || 0) + (way === 'alley' ? Math.min(0.3, s.chips / 8000) + 0.05 * s.tables + (s.forecast.trouble ? 0.08 : 0) + (s.dark[s.city] ? 0.1 : 0) : 0) + (s.bounty ? 0.2 : 0) + (alarm(s) === 3 ? 0.25 : 0), 0, 0.85)
@@ -65,7 +68,6 @@ export function cross(s, { coins = 0, kala = 0, caught = 0 } = {}) {
   s.rc += whole(coins); s.kala += whole(kala); let lost = 0
   for (let i = 0; i < Math.min(3, whole(caught)); i++) { const n = Math.round(s.chips * 0.3), m = Math.round(s.rc * 0.1); s.chips -= n; s.rc -= m; s.stake = Math.min(s.stake, s.chips); lost += n + m }
   if (lost) log(s, 'robbed', -lost)
-  if (s.way === 'corridor' && s.kala > 0 && s.roll() < 0.15) { warm(s, 15); s.kala = 0; log(s, 'scanned') }
   return { lost }
 }
 
@@ -104,6 +106,15 @@ export function borrow(s, n) { n = Math.min(whole(n), 1500 - s.debt); if (n <= 0
 /** A bet that a district goes dark tonight. Whoever cuts the power themselves always wins it. */
 export function short(s, stake) { const n = Math.min(whole(stake), s.rc); if (s.where !== 'home' || n < 50 || s.shorts.length) return null; s.rc -= n; s.shorts.push({ city: s.city, stake: n }); return n }
 export function sabotage(s) { if (s.where !== 'street') return null; s.dark[s.city] = true; s.cutPower = true; warm(s, 25); return log(s, 'you cut the power') }
+
+/** The last local. It costs what it likes, and nobody is robbed on it. */
+export const FARE = 40
+export function ride(s) { const n = fare(s); if (s.where !== 'street' || n > s.rc) return null; s.rc -= n; return n }
+export const fare = (s) => Math.round(FARE * s.forecast.surge * (s.debt ? 2 : 1))
+/** Outside, the air is not free either. */
+export function breathe(s, seconds) { const n = Math.min(s.rc, Math.round(Math.max(0, seconds) * AIR)); s.rc -= n; s.air = (s.air || 0) + n; return n }
+/** The sun is up and the door is shut: chips are gone, and somebody has been through your pockets. */
+export function late(s) { const n = Math.round(s.rc * 0.25); s.rc -= n; s.where = 'street'; log(s, 'dawn', -n); return { ...home(s), late: n } }
 
 /** Home. The House takes the tax first and lends whatever is missing. */
 export function home(s) {

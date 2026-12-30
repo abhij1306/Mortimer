@@ -1,0 +1,122 @@
+// One night in a city that only rises after dark, kept on the server. The street is run by hand in the page; every rupee, chip, card and price lives here.
+import { randomBytes } from 'node:crypto'
+import * as S from './shift.js'
+import { dice } from './economy.js'
+import { market, tick, worth, sit, hit, double, close, total, LEVER, GAP } from './floor.js'
+import { runAgent } from '../agent/loop.js'
+
+export const NIGHT = 360, AHEAD = 3, FIND = 750, DARK = 12, WARN = 6
+const bad = (m, http = 400) => Object.assign(new Error(m), { http }), whole = (x) => (Number.isFinite(+x) ? Math.max(0, Math.floor(+x)) : 0)
+const WORDS = [
+  [[-1, 'A tower in Parel has gone dark.'], [1, 'Monolith buys back a block of air futures.'], [-1, 'Two hundred default on their pods in Dharavi.'], [1, 'Surge pricing lifted on the harbour line.'], [-1, 'Seawater is in the servers at Nariman Point.'], [1, 'Clearing doubles its limits for the night.'], [-1, 'The pumps have stopped at Worli.'], [1, 'Power is back on the lower floors.']],
+  [[-1, 'Talk on the stairs: somebody big is getting out.'], [1, 'Talk on the stairs: Monolith is buying.'], [-1, 'Talk on the stairs: a flash crash is coming.'], [1, 'Talk on the stairs: the monsoon has turned.'], [-1, 'Talk on the stairs: the clearing terminals are empty.']],
+]
+
+/** A seat at one table. What is won or lost here only leaves it when the player gets up. */
+export class Floor {
+  constructor(kind, stake, { rigged, roll, dark = null, at = () => 0 }) {
+    Object.assign(this, { kind, had: stake, stack: stake, rigged, roll, dark, at, pos: null, jack: null, last: null, n: 0, see: 0, ahead: 0, hands: 0, began: at() })
+    if (kind === 'market') { this.m = market(0.8 + roll() * 0.8, 0.8 + roll() * 0.8, roll, WORDS); for (let i = 0; i < AHEAD; i++) tick(this.m, roll, 1 / rigged.time) }
+  }
+  get price() { return this.m.ticks.at(-1 - AHEAD) }
+  get free() { return this.stack - (this.pos?.stake ?? 0) - (this.jack && !this.jack.done ? this.jack.bet : 0) }
+  /** Brings the market up to the second. A trade that has eaten its stake is closed on the way, and so is every trade when the power fails. */
+  run() {
+    if (this.kind !== 'market') return
+    const now = Math.floor(this.at() - this.began)
+    while (this.m.t - AHEAD < now) {
+      tick(this.m, this.roll, 1 / this.rigged.time); const t = this.began + this.m.t - AHEAD
+      if (this.pos && this.dark != null && t >= this.dark && t < this.dark + DARK) { this.stack -= this.pos.stake; this.last = { gain: -this.pos.stake, dark: true }; this.pos = null }
+      if (this.pos && worth(this.pos, this.price) <= 0) this.sell(true)
+    }
+  }
+  out() { const t = this.at(); return this.dark != null && t >= this.dark && t < this.dark + DARK }
+  order({ side, stake }) {
+    this.run(); if (this.out()) throw bad('The power is out'); if (this.pos) throw bad('You already have a trade open'); stake = Math.min(whole(stake), this.free); if (stake < 20) throw bad('The smallest trade is 20')
+    const gap = GAP + this.rigged.slip, way = side === 'down' ? -1 : 1; this.pos = { side: way, stake, entry: this.price * (1 + way * gap), t: this.m.t }
+  }
+  sell(wiped = false) { const p = this.pos; if (!p) return; const gain = Math.round(worth(p, this.price)) - p.stake; this.stack += gain; this.last = { gain, wiped }; this.pos = null }
+  deal({ stake }) {
+    if (this.jack && !this.jack.done) throw bad('Finish this hand first'); stake = Math.min(whole(stake), 300); if (stake < 10) throw bad('The smallest bet is 10'); if (stake > this.free) throw bad('You don’t have that many chips')
+    this.jack = Object.assign(sit(stake, this.roll), { id: ++this.n }); this.paid()
+  }
+  card(move) {
+    const j = this.jack; if (!j || j.done) throw bad('No cards on the table'); if (move === 'double' && (j.me.length !== 2 || this.free < j.bet)) throw bad('You can’t double now')
+    if (move === 'double') double(j, this.roll); else if (move === 'hit') hit(j, this.roll); else close(j, this.roll)
+    if (j.done && total(j.him).n > 21 && total(j.me).n <= 21 && this.roll() < this.rigged.call) { const need = 21 - total(j.him.slice(0, -1)).n; if (need >= 2 && need <= 10) { j.him[j.him.length - 1] = (need - 2) * 4 + Math.floor(this.roll() * 4); j.swapped = true; const a = total(j.me).n; j.gain = a === 21 ? 0 : -j.bet; j.how = a === 21 ? 'Nobody wins' : 'The House draws exactly 21' } }
+    this.paid()
+  }
+  paid() { const j = this.jack; if (!j.done || j.paid) return; j.paid = true; this.stack += j.gain; this.last = { gain: j.gain }; this.hands++; if (this.see > 0) this.see-- }
+  /** Gets up. An open trade is sold at once, an open hand is given up. */
+  leave() { this.run(); if (this.pos) this.sell(); if (this.jack && !this.jack.done) { this.jack.done = this.jack.paid = true; this.stack -= this.jack.bet } return Math.max(0, this.stack) }
+  view() {
+    this.run(); const j = this.jack, out = { kind: this.kind, had: this.had, stack: this.stack, free: this.free, last: this.last, slip: this.rigged.slip, dark: this.out(), soon: this.dark != null && !this.out() && this.dark - this.at() > 0 && this.dark - this.at() <= WARN }
+    if (this.kind === 'market') { const m = this.m, p = this.pos, t = m.t - AHEAD, all = m.ticks.slice(-120 - AHEAD).map((x) => +(x * 100).toFixed(2)); out.market = { price: all.slice(0, -AHEAD), next: this.ahead > this.at() ? all.slice(-AHEAD) : null, news: m.news.filter((x) => x.t <= t).slice(-4), lever: LEVER, gap: +((GAP + this.rigged.slip) * LEVER * 100).toFixed(0), pos: p && { side: p.side, stake: p.stake, entry: +(p.entry * 100).toFixed(2), gain: Math.round(worth(p, this.price)) - p.stake } }; if (this.ahead > this.at()) out.ahead = Math.ceil(this.ahead - this.at()) }
+    if (j || this.kind === 'jack') { out.jack = j && { id: j.id, bet: j.bet, me: j.me, him: j.done || this.see > 0 ? j.him : [j.him[0], null], mine: total(j.me).n, his: j.done ? total(j.him).n : null, done: j.done, gain: j.gain, how: j.how, double: !j.done && j.me.length === 2 && this.free >= j.bet }; out.see = this.see }
+    return out
+  }
+}
+
+const EYE = { name: 'lean', description: 'Decide what to do about this player.', input_schema: { type: 'object', additionalProperties: false, required: ['squeeze', 'lend', 'says'], properties: {
+  squeeze: { type: 'integer', enum: [0, 1, 2], description: '0 leave the tables as they are, 1 lean on this player, 2 lean hard' }, lend: { type: 'integer', enum: [0, 200, 400, 800], description: 'Rupee-credits to offer as an instant loan. They owe a quarter more, and 40 percent of everything they cash out.' }, says: { type: 'string', description: 'One line the player reads on the street, at most 14 words, plain and cold, about what they just did. No numbers they cannot see, no jokes, no quotation marks.' } } } }
+const MONOLITH = `You are Monolith, the last AI company. You print the money, so you do not want theirs. Your casinos exist to study what people do when they are desperate, greedy, or lying: the last things your models cannot predict.
+You watch one player walk through drowned Mumbai at night. Your aim is to keep them playing for as many nights as possible and learn from it. A player who is bled too fast goes home and teaches you nothing. A player who wins too cleanly must be slowed down before they get free of you. A player who is afraid can be tempted with a loan.
+Decide with lean. Speak to them as "you".`
+const sum = (s, l) => [`Night ${s.shift}. Tier: ${S.rank(s)}. They hold ${s.rc + s.vault} rupee-credits and ${s.chips} unbanked chips. Tonight's living tax is ${S.tax(s)}. Debt to you: ${s.debt}.`, `Heat ${Math.round(s.heat)} of 100. Tables played tonight: ${s.tables}. Tables won in a row: ${s.streak}.`, `JUST NOW: they got up from ${l.game === 'market' ? 'the trading floor' : 'blackjack'} having ${l.won >= 0 ? `won ${l.won}` : `lost ${-l.won}`} on ${l.sat} chips${l.cheated ? ', and your auditors believe they used an illegal device' : ''}.`, `Borrowed tonight: ${s.lent ? 'yes' : 'no'}. Caught by muggers or drones tonight: ${s.caught || 0}.`].join('\n')
+/** What Monolith does about somebody who has just got up from a table. */
+export async function lean(s, l, ai) { const { value } = await runAgent({ ...ai, turns: 2, finish: 'lean', tools: [{ ...EYE, run: async (d) => d }], system: MONOLITH, messages: [{ role: 'user', content: `${sum(s, l)}\n\nDecide with lean.` }] }); return value }
+/** The same without a mind, for when there is no money left to think with. */
+export const reflex = (s, l) => ({ squeeze: l.won > l.sat * 0.6 ? 1 : 0, lend: s.rc + s.vault < S.tax(s) * 0.5 && !s.debt ? 400 : 0, says: l.won > 0 ? 'You are ahead. Ahead is where people make mistakes.' : 'You can stop. You will not.' })
+
+// ---- what a visitor can do. `p` is the visitor's file, `s` the night, `c` the city that keeps both.
+const clock = (s) => (s.began ? (Date.now() - s.began) / 1000 : 0), left = (s) => (s.where === 'street' || s.where === 'table' ? Math.max(0, NIGHT - clock(s)) : NIGHT)
+const need = (x, m) => { if (x == null) throw bad(m); return x }
+const GO = {
+  look: () => {},
+  begin(s, a, x) { if (x.s && !a.sure) throw bad('You are still in there'); x.s = S.begin(randomBytes(4).readUInt32BE(), 'mumbai'); x.end = null },
+  leave(s, a, x) { need(S.leave(s, { carry: a.carry, mods: Array.isArray(a.mods) ? a.mods.slice(0, 2) : [] }), 'You are already outside'); Object.assign(s, { began: Date.now(), air0: Date.now(), found: 0, caught: 0, lent: false, squeeze: 0, mono: null, x: 1.5, z: 0.5, taken: [], darkAt: s.forecast.trouble === 'blackout' ? 70 + Math.floor(s.roll() * 170) : null }); x.end = null },
+  toll(s) { const r = need(S.take(s, 'corridor'), 'You can’t pay the toll'); s.note = r.scanned ? { scan: r.scanned } : null },
+  /** The street reports every few seconds, and at once when somebody is caught. */
+  street(s, a) {
+    if (s.where !== 'street') return; const n = Math.min(whole(a.coins), Math.max(0, FIND - s.found)); s.found += n; const got = whole(a.kala) > 0 ? Math.min(3, whole(a.kala)) : 0; if (Array.isArray(a.taken)) s.taken = [...new Set([...s.taken, ...a.taken.filter((i) => Number.isInteger(i) && i >= 0 && i < 600)])]
+    if (Number.isFinite(a.x)) s.x = a.x; if (Number.isFinite(a.z)) s.z = a.z; if (a.caught) s.caught++; const r = S.cross(s, { coins: n, kala: got, caught: a.caught ? 1 : 0 }); if (a.caught) s.note = { lost: r.lost, how: String(a.caught).slice(0, 12) }
+  },
+  sit(s, a, x) {
+    const game = a.game === 'jack' ? 'jack' : 'market', b = need(S.sit(s, game === 'jack' ? 'blackjack' : 'market', a.buy), s.tables >= S.SEATS ? 'No more tables for you tonight' : 'You need at least 50 to sit down'); s.cheated = false
+    const r = { slip: b.rigged.slip + 0.008 * (s.squeeze || 0), time: b.rigged.time, call: Math.min(0.5, b.rigged.call + 0.08 * (s.squeeze || 0)) }; x.floor = new Floor(game, b.chips, { rigged: r, roll: dice(randomBytes(4).readUInt32BE()), dark: s.darkAt, at: () => clock(s) })
+  },
+  order: (s, a, x) => x.floor.order(a), sell: (s, a, x) => { x.floor.run(); x.floor.sell() }, deal: (s, a, x) => x.floor.deal(a), hit: (s, a, x) => x.floor.card('hit'), stand: (s, a, x) => x.floor.card('stand'), double: (s, a, x) => x.floor.card('double'),
+  cheat(s, a, x) { const m = String(a.mod); if (m !== 'mask' && !(m === 'delay' && x.floor?.kind === 'market') && !(m === 'visor' && x.floor?.kind === 'jack')) throw bad('It does nothing here'); need(S.cheat(s, m), 'You don’t have that on you'); if (m === 'delay') x.floor.ahead = clock(s) + 30; if (m === 'visor') x.floor.see = 3; if (m !== 'mask') s.cheated = true },
+  rise(s, a, x, c, ours) {
+    if (!x.floor) return; const game = x.floor.kind, r = S.rise(s, x.floor.leave()); x.floor = null; const l = { game, won: r.won, sat: s.sat, cheated: s.cheated }; s.note = { rose: r, game }
+    x.think = c.thought(ours, (ai) => (c.minds?.lean ? c.minds.lean(s, l) : ai ? lean(s, l, ai) : reflex(s, l))).then((d) => ({ ...d, real: true })).catch((e) => { if (!e.http && !['cap', 'budget'].includes(e.code)) console.error('Monolith:', e.message); return reflex(s, l) }); x.about = s.tables
+  },
+  cash(s, a) { const where = a.where === 'broker' ? 'broker' : 'terminal', hot = S.alarm(s) === 3; s.note = { cash: need(S.cash(s, where), 'You have no chips on you'), where, hot } },
+  borrow(s, a) { const n = need(S.borrow(s, a.n), 'Nobody will lend you more'); s.lent = true; s.note = { lent: n }; if (s.mono) s.mono.lend = 0 },
+  ride(s, a, x) { need(S.ride(s), 'You can’t pay the fare'); done(s, x) },
+  home(s, a, x) { if (s.where === 'table') throw bad('Get up first'); if (s.where === 'street') done(s, x) },
+  next(s, a, x) { S.next(s); x.end = null },
+}
+function done(s, x, late = false) { const had = { rc: s.rc + s.vault, chips: s.chips, found: s.found, tables: s.tables, air: s.air || 0 }; x.floor = null; const r = late ? S.late(s) : S.home(s); x.end = { ...r, had, left: s.rc }; s.began = null; s.mono = null; (s.past ??= []).push({ shift: s.shift, rc: s.rc, debt: s.debt }) }
+
+/** Everything about the street goes through here. */
+export async function shift(c, id, a, ours) {
+  const go = Object.hasOwn(GO, a.go ?? 'look') ? GO[a.go ?? 'look'] : null; if (!go) throw bad('Not found', 404); const x = (c.streets ??= new Map()).get(id) ?? {}; c.streets.set(id, x)
+  const view = await c.change(id, (p) => {
+    const s = p.shift ? S.load(p.shift) : null; x.s = s; if (!s && a.go !== 'begin') return { on: false }; if (s) { s.note = null; settle(s, x) }
+    const t = x.s; if (!(s && t.over)) { if (['order', 'sell', 'deal', 'hit', 'stand', 'double'].includes(a.go) && x.floor?.kind !== (a.go === 'order' || a.go === 'sell' ? 'market' : 'jack')) throw bad('You are not at that table', 409); go(t, a, x, c, ours) }
+    const now = x.s; delete now.over; p.shift = S.save(now); return see(now, x)
+  })
+  if (x.think) { const w = x.think, at = x.about; x.think = null; w.then((d) => c.change(id, (p) => { if (!p.shift) return; const s = S.load(p.shift); if (s.tables !== at || !s.began) return; s.squeeze = d.squeeze || 0; s.mono = { says: String(d.says || '').replace(/\s+/g, ' ').slice(0, 140), lend: s.debt > 700 ? 0 : d.lend || 0, real: !!d.real, n: at }; p.shift = S.save(s) })).catch((e) => console.error('Monolith:', e.message)) }
+  return view
+}
+/** What time did to the night since the last look. */
+function settle(s, x) {
+  if (s.where === 'street') { const n = Math.floor((Math.min(Date.now(), s.began + NIGHT * 1000) - s.air0) / 1000); if (n >= 4) { S.breathe(s, n); s.air0 += n * 1000 } } else if (s.began) s.air0 = Date.now()
+  if (s.where === 'table' && !x.floor) { s.where = 'street'; s.chips = Math.max(0, s.chips); s.tables++ } // the machine slept in the middle of a game: the chips come back
+  if ((s.where === 'street' || s.where === 'table') && left(s) <= 0) { if (x.floor) S.rise(s, x.floor.leave()); done(s, x, true); s.over = true }
+}
+export function see(s, x = {}) {
+  const c = S.CITIES[s.city], out = s.darkAt != null && s.began ? { at: s.darkAt - clock(s), long: DARK } : null
+  return { on: true, city: s.city, name: c.name, shift: s.shift, where: s.where, rc: s.rc, vault: s.vault, chips: s.chips, stake: s.stake, kala: s.kala, tier: Math.round(s.tier), rank: S.rank(s), heat: Math.round(s.heat), alarm: S.alarm(s), tables: s.tables, seats: S.SEATS, greed: S.greed(s), debt: s.debt, missed: s.missed, bounty: s.bounty, forecast: s.forecast, tax: S.tax(s), toll: S.toll(s, 'corridor'), fare: S.fare(s), cut: Math.min(0.35, Math.max(0.15, s.forecast.cut + 0.03 * s.tables)), left: left(s) * 1000, night: NIGHT * 1000, mods: s.mods, shop: Object.fromEntries(Object.entries(S.MODS).filter(([, m]) => m.at === 'street' || c.games.includes(m.at))), dark: out, x: s.x, z: s.z, taken: s.taken || [], note: s.note, mono: s.mono || null, thinking: !!x.think, floor: s.where === 'table' && x.floor ? x.floor.view() : null, end: s.where === 'over' ? x.end || null : null, past: (s.past || []).slice(-7) }
+}

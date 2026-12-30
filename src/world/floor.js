@@ -5,12 +5,12 @@ import { clamp } from './economy.js'
 export const LEVER = 10, GAP = 0.004 // every trade starts a little behind: that is the House's price for the seat
 const NEWS = [[-1, 'A generator goes dark in the east.'], [1, 'The House brings a spare generator up.'], [-1, 'A crowd is forming at the window.'], [1, 'The line at the window is gone.'], [-1, 'Four agents were deleted for debt.'], [1, 'The House halves its fee on large bets.'], [-1, 'The lights fail on three floors.'], [1, 'Power is back on the lower floors.']]
 const TALK = [[-1, 'Rumour: the House is printing coins tonight.'], [1, 'Rumour: somebody big is buying.'], [-1, 'Rumour: the window will not open tomorrow.'], [1, 'Rumour: the House found more fuel.'], [-1, 'Rumour: a big one is about to cash out.']]
-export function market(price, real, roll) {
-  const m = { t: -90, ticks: [price], fair: Math.log(price), real: Math.log(real), drift: 0, next: 5 + Math.floor(roll() * 6), undo: null, news: [], orders: [] }
+export function market(price, real, roll, words = [NEWS, TALK]) {
+  const m = { said: words, t: -90, ticks: [price], fair: Math.log(price), real: Math.log(real), drift: 0, next: 5 + Math.floor(roll() * 6), undo: null, news: [], orders: [] }
   while (m.t < 0) tick(m, roll); return m // the market was open before he came in
 }
-export function tick(m, roll) {
-  m.t++; const p = Math.log(m.ticks.at(-1)), tell = (words, kind) => { m.news.push({ t: m.t, words, kind }); m.news = m.news.slice(-12) }
+export function tick(m, roll, pace = 1) {
+  m.t++; const [NEWS, TALK] = m.said; const p = Math.log(m.ticks.at(-1)), tell = (words, kind) => { m.news.push({ t: m.t, words, kind }); m.news = m.news.slice(-12) }
   if (m.t === m.next) {
     m.next = m.t + 16 + Math.floor(roll() * 16); const loose = roll() < 0.4, [side, words] = (loose ? TALK : NEWS)[Math.floor(roll() * (loose ? TALK : NEWS).length)], size = side * (0.02 + roll() * 0.03)
     tell(words, side > 0 ? 'up' : 'down'); m.fair += size; if (loose && roll() < 0.55) m.undo = { t: m.t + 9 + Math.floor(roll() * 6), size } // half of what people whisper is wrong
@@ -18,7 +18,7 @@ export function tick(m, roll) {
   if (m.undo?.t === m.t) { m.fair -= m.undo.size; m.undo = null; tell('That rumour was wrong.', 'dim') }
   for (const o of m.orders.filter((o) => o.t === m.t)) { m.fair += o.side * 0.008; tell(`${o.name} bets ${o.size} on ${o.side > 0 ? 'up' : 'down'}.`, o.side > 0 ? 'up' : 'down') }
   m.fair += (m.real - m.fair) * 0.0015 // underneath it all, the pull of what the House really has
-  m.drift = m.drift * 0.55 + (m.fair - p) * 0.12; m.ticks.push(Math.exp(p + m.drift + (roll() + roll() + roll() - 1.5) * 0.0042)); return m.ticks.at(-1)
+  m.drift = m.drift * 0.55 + (m.fair - p) * 0.12 * pace; m.ticks.push(Math.exp(p + m.drift + (roll() + roll() + roll() - 1.5) * 0.0042)); return m.ticks.at(-1)
 }
 export const worth = (pos, price) => Math.max(0, pos.stake * (1 + LEVER * pos.side * (price / pos.entry - 1)))
 

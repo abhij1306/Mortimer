@@ -6,6 +6,7 @@ import { pocket } from '../agent/door.js'
 import { begin, cast, named, choose, rule, pass, send, over, save, load, learned, ending, tip, net, living, DAYS, GOAL, START, SCALE, C, LOOK, WATCH } from './life.js'
 import { plan, scheme, habit, rough, bet, answer } from './minds.js'
 import { Room } from './room.js'
+import { shift } from './street.js'
 
 const SHARE = 0.001, MOST = 0.008, SLOW = 25_000, A_DAY = 400, LETTERS = 8
 const bad = (m, http = 400) => Object.assign(new Error(m), { http }), today = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10)
@@ -68,6 +69,8 @@ function lessons(p, w) {
 }
 const quota = (p, ours) => { if (p.day !== today()) Object.assign(p, { day: today(), n: 0 }); if (!ours && ++p.n > A_DAY) throw bad('The city needs some rest. Come back tomorrow.', 429) }
 const DO = {
+  /** The Shift: one night in a city that only rises after dark. */
+  async shift(c, id, a, ours) { if (a.go === 'begin' || a.go === 'leave' || a.go === 'sit') await c.change(id, (p) => quota(p, ours)); return shift(c, id, a, ours) },
   async home(c, id, a, ours) { const p = await c.read(id); c.wake(p, ours); return c.view(p) },
   /** A new life: a new city, the same rivals, who remember the last ones. */
   async start(c, id, a, ours) {
