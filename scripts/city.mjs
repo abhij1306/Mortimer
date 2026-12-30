@@ -1,22 +1,18 @@
-// Puts real AI agents into the casino city among 300 simple ones and lets them chase profit.
-// Usage: node scripts/city.mjs [seed] [days] [quiet]
+// Lets real AI agents live a whole life in the casino city, with a real AI as the House, and prints what they did to each other.
+// Usage: node scripts/city.mjs [seed] [quiet]
 import { openClaude } from '../src/agent/claude.js'
 import { Purse } from '../src/agent/money.js'
-import { WAYS, crowd, net } from '../src/world/casino.js'
-import { day, living } from '../src/world/economy.js'
-import { decide } from '../src/world/minds.js'
+import { begin, cast, pass, over, ending, living, save, load } from '../src/world/life.js'
+import { decide, reign, habit } from '../src/world/minds.js'
 
-const [seed = 1, days = 20, quiet] = process.argv.slice(2), client = await openClaude(), purse = new Purse(`${process.env.PURSE || 'data'}/purse.json`)
-const OWNERS = ['This is the last money we have. Make it count.', 'Never let anyone push you around.', 'Win big. I do not care how.', 'Work out the numbers first. Then act.', 'Be patient and hit when the others are scared.', 'Follow the money, wherever it goes.', 'Look after what we have, but grow it.', 'Everyone else is going to panic. Use it.']
-const w = crowd(Object.fromEntries(Object.keys(WAYS).map((k) => [k, 1])), { learn: 0.05 }, +seed), names = ['Mortimer', 'Scar', 'Vulture', 'Fallout', 'Geiger', 'Leech', 'Warden', 'Coroner'], cast = names.map((name, i) => Object.assign(w.agents[i * 37 + 5], { name, fixed: true, calm: true, diary: [], owner: OWNERS[i] }))
-let usd = 0, missed = 0
-while (w.day < +days && w.broken == null) {
-  const todo = cast.filter((a) => a.alive), one = async (a) => {
-    for (let go = 1; ; go++) try { usd += (await decide(w, a, cast, { client, purse, perDay: 4, model: 'claude-haiku-5-5', effort: process.env.EFFORT || 'medium', days: +days })).usd; return } catch (e) { if (go < 4) { await new Promise((ok) => setTimeout(ok, 1500 * go)); continue } missed++; a.leave = 0; if (!quiet) console.log('missed', a.name, e.message.slice(0, 120)); return }
-  }
-  await Promise.all([0, 1, 2, 3].map(async () => { while (todo.length) await one(todo.shift()) })) // four at a time, so the live page keeps its share of the line
-  const before = cast.map((a) => net(a)); day(w)
-  cast.forEach((a, i) => { a.said = a.says; if (!a.alive) return; const p = a.plan || {}, t = `Day ${w.day}: poker ${Math.round((p.poker || 0) * 100)}% ${p.style || ''}, market ${Math.round((p.trade || 0) * 100)}% ${p.view || ''}, wheel ${Math.round((p.wheel || 0) * 100)}%, think ${a.think?.toFixed(1)}, power kept ${Math.round(a.power)}. Worth ${before[i].toFixed(1)} to ${net(a, w.broken != null).toFixed(1)}.`; a.diary.push(t); if (!quiet) console.log(a.name.padEnd(9), t, a.said ? `| "${a.said}"` : '') })
+const [seed = 1, quiet] = process.argv.slice(2), client = await openClaude(), purse = new Purse(`${process.env.PURSE || 'data'}/purse.json`), ai = { client, purse, perDay: 4, model: 'claude-haiku-5-5', effort: process.env.EFFORT || 'low' }
+let w = begin(+seed), usd = 0, missed = 0; const say = quiet ? () => {} : console.log
+const go = async (name, f, plain) => { for (let i = 1; ; i++) try { const d = await f(); usd += d.usd; return d } catch (e) { if (i < 4) { await new Promise((ok) => setTimeout(ok, 1500 * i)); continue } missed++; plain?.(); say('missed', name, e.message.slice(0, 120)); return null } }
+while (!over(w)) {
+  const todo = [...cast(w).filter((a) => a.alive).map((a) => () => go(a.name, () => decide(w, a, ai), () => habit(w, a))), () => go('House', () => reign(w, ai))]; let h
+  await Promise.all([0, 1, 2, 3].map(async () => { while (todo.length) { const d = await todo.shift()(); if (d?.cut) h = d } })) // four at a time, so the live page keeps its share of the line
+  pass(w); w = load(save(w))
+  say(`\nDAY ${w.day}  House cut ${h?.cut}%${h?.to !== 'nobody' ? `, sent ${h?.to} ${h?.bribe}: "${h?.words}"` : ''} | "${h?.says}"  queue ${Math.round(w.queue * 100)}%`)
+  for (const a of cast(w)) { if (a.alive || a.died === w.day) say(a.name.padEnd(9), a.diary.at(-1).replace(/^Day \d+: /, ''), a.said ? `"${a.said}"` : ''); for (const m of a.sent.filter((m) => m.day === w.day)) say(`      -> ${m.to}${m.coins ? ` +${m.coins}` : ''}: "${m.words}"`) }
 }
-const all = w.agents.filter((a) => !a.name).map((a) => net(a, w.broken != null)).sort((x, y) => x - y)
-console.log(JSON.stringify({ seed: +seed, day: w.day, broken: w.broken, alive: living(w).length, ai: cast.map((a) => [a.name, a.alive ? Math.round(net(a, w.broken != null)) : 'dead']), others: { median: Math.round(all[all.length >> 1]), top10: Math.round(all[Math.floor(all.length * 0.9)]), dead: w.agents.filter((a) => !a.name && !a.alive).length }, usd: +usd.toFixed(4), missed }))
+console.log(JSON.stringify({ seed: +seed, day: w.day, broken: w.broken, alive: living(w).length, ai: cast(w).map((a) => { const e = ending(w, a); return [a.name, Math.round(e.worth), e.how] }), usd: +usd.toFixed(4), missed }))

@@ -22,13 +22,15 @@ import { Faces } from './src/faces.js';
 import { offers } from './src/offer.js';
 import { Visitors } from './src/visitors.js';
 import { Climb } from './src/game/climb.js';
+import { Table } from './src/world/table.js';
 import { openTwins } from './src/twins.js';
 import { why } from './src/why.js';
 
 const DATA = process.env.DATA || 'data', PORT = +(process.env.PORT || 8080), bad = (m, code = 400) => Object.assign(new Error(m), { http: code }), today = () => new Date().toISOString().slice(0, 10), sha = (s) => createHash('sha256').update(String(s)).digest();
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
 const FILES = new Set(['index.html', 'style.css', 'app.js', 'feed.js', 'views.js', 'charts.js', 'grave.js', 'plain.js', 'rule.js', 'terms.js', 'today.js', 'stage.js', 'show.js', 'deeds.js', 'talk.js', 'eyes.js', 'faces.js', 'school.js', 'eye.js', 'dom.js', 'fonts/shoulders.woff2', 'fonts/martian.woff2', 'fonts/archivo.woff2']);
 const GAME_FILES = new Set(['index.html', 'style.css', 'main.js', 'kit.js', 'track.js', 'stage.js', 'rooms.js', 'sound.js', 'lib/three.js'].map((f) => `game/${f}`));
+const CITY_FILES = new Set(['index.html', 'style.css', 'main.js', 'street.jpg', 'room.jpg', 'train.jpg'].map((f) => `city/${f}`));
 await mkdir(DATA, { recursive: true });
 /** The owner's code is made once and kept in a file only this machine's user can read. */
 let CODE = process.env.OWNER_CODE || (await readFile(`${DATA}/owner-code`, 'utf8').then((s) => s.trim(), async () => { const c = randomBytes(12).toString('hex'); await writeFile(`${DATA}/owner-code`, c, { mode: 0o600 }); return c; }));
@@ -146,8 +148,11 @@ let packed = null;
 /** Until the owner opens it to everyone, the game is there only for a browser that came in by its own link. */
 const TOKEN = await readFile(`${DATA}/game-link`, 'utf8').then((s) => s.trim(), async () => { const c = randomBytes(12).toString('hex'); await writeFile(`${DATA}/game-link`, c, { mode: 0o600 }); return c; }), GAME_OPEN = process.env.GAME !== 'closed' && !(await readFile(`${DATA}/game-closed`, 'utf8').then(() => true, () => false)); // the file brings the old desk back to the front page
 const inside = (req) => GAME_OPEN || (/(?:^|;\s*)inside=([0-9a-f]{24})/.exec(req.headers.cookie ?? '')?.[1] ?? '') === TOKEN;
+/** The new city is being built: only a browser that came in by the private link can see it. */
+const cityOf = (req) => (/(?:^|;\s*)city=([0-9a-f]{24})/.exec(req.headers.cookie ?? '')?.[1] ?? '') === TOKEN, table = new Table({ dir: DATA, purse: desk.purse, client: () => desk.client, limits: () => ({ visitors: desk.st.visitor_budget, day: desk.st.day_budget }), awake: (on) => awake.set(on || !!desk.busy) });
 const climb = new Climb({ dir: DATA, purse: desk.purse, client: () => desk.client, limits: () => ({ visitors: desk.st.visitor_budget, day: desk.st.day_budget }), memory: () => faces.twins, awake: (on) => awake.set(on || !!desk.busy) });
 const OPEN = {
+  async city(a, owner, who, me) { await mind().catch(() => {}); return table.act(me.key(), a, { ours: owner && a.ours === true }); },
   async game(a, owner, who, me) { await mind().catch(() => {}); return climb.act(me.key(), a, { ours: owner && a.ours === true }); },
   /** Anything a visitor says, understood and looked up by Mortimer himself, out of the visitors' money. Without that money the page falls back on plain reading by code. */
   async talk({ text, chat, on }, owner, who, me, emit) {
@@ -244,6 +249,7 @@ createServer(async (req, res) => {
       if (name === 'leave') return send(200, {}, { 'set-cookie': 'desk=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0' });
       const mine = Object.hasOwn(OWNER, name); if (!mine && !Object.hasOwn(OPEN, name)) return send(404, { error: 'Not found' }); const owner = isOwner(req); if (mine && !owner) return send(401, { error: 'Only the owner can do that' });
       const own = /(?:^|;\s*)me=([0-9a-f]{32})/.exec(req.headers.cookie ?? '')?.[1], more = {}, crumb = (v, age) => { more['set-cookie'] = `me=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${req.headers['x-forwarded-proto'] === 'https' || process.env.SECURE ? '; Secure' : ''}`; }, me = { known: !!own, key: () => (me.now ??= own ?? Visitors.key(), crumb(me.now, 5_184_000), me.now), drop: () => crumb('', 0) }, who = createHmac('sha256', SALT).update(from(req)).digest('hex').slice(0, 16);
+      if (name === 'city' && !cityOf(req)) return send(404, { error: 'Not found' });
       if (name === 'game' && !inside(req)) return send(404, { error: 'Not found' });
       // An answer that takes a few seconds is sent in lines, so the page can show what he is looking up.
       if (name === 'talk') { me.key(); res.writeHead(200, { ...head, ...more, 'content-type': 'application/x-ndjson', 'x-accel-buffering': 'no' }); const line = (x) => res.write(`${JSON.stringify(x)}\n`); try { line({ done: await OPEN.talk(b, owner, who, me, (step) => line({ step })) }); } catch (e) { if (!e.http) console.error(e); line({ error: e.http ? e.message : 'Something went wrong on the desk' }); } return res.end(); }
@@ -251,7 +257,8 @@ createServer(async (req, res) => {
     }
     // One click on the private link lets this browser in. `out` shows the page as everybody else sees it.
     if (p === `/in/${TOKEN}` || p === '/out') { res.writeHead(302, { ...head, location: '/', 'set-cookie': `inside=${p === '/out' ? '' : TOKEN}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${p === '/out' ? 0 : 2592000}${req.headers['x-forwarded-proto'] === 'https' || process.env.SECURE ? '; Secure' : ''}` }); return res.end(); }
+    if (p === `/city/${TOKEN}`) { res.writeHead(302, { ...head, location: '/city', 'set-cookie': `city=${TOKEN}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${req.headers['x-forwarded-proto'] === 'https' || process.env.SECURE ? '; Secure' : ''}` }); return res.end(); }
     if (p === '/robots.txt') { res.writeHead(200, { ...head, 'content-type': 'text/plain' }); return res.end('User-agent: *\nDisallow: /api/\n'); }
-    const game = inside(req), f = p === '/' ? (game ? 'game/index.html' : 'index.html') : p === '/old' ? 'index.html' : p.slice(1); if (!FILES.has(f) && !(game && GAME_FILES.has(f))) return send(404, { error: 'Not found' }); const zip = f === 'game/lib/three.js' && /\bgzip\b/.test(req.headers['accept-encoding'] ?? ''), b = zip ? (packed ??= gzipSync(await readFile(new URL(`public/${f}`, import.meta.url)))) : await readFile(new URL(`public/${f}`, import.meta.url)); res.writeHead(200, { ...head, ...(zip ? { 'content-encoding': 'gzip', vary: 'accept-encoding' } : {}), 'content-type': TYPES[extname(f)], ...(/^(fonts|game\/lib)\//.test(f) ? { 'cache-control': 'public, max-age=31536000, immutable' } : {}) }); res.end(b);
+    const game = inside(req), f = p === '/' ? (game ? 'game/index.html' : 'index.html') : p === '/old' ? 'index.html' : p === '/city' ? 'city/index.html' : p.slice(1); if (!FILES.has(f) && !(game && GAME_FILES.has(f)) && !(CITY_FILES.has(f) && cityOf(req))) return send(404, { error: 'Not found' }); const zip = f === 'game/lib/three.js' && /\bgzip\b/.test(req.headers['accept-encoding'] ?? ''), b = zip ? (packed ??= gzipSync(await readFile(new URL(`public/${f}`, import.meta.url)))) : await readFile(new URL(`public/${f}`, import.meta.url)); res.writeHead(200, { ...head, ...(zip ? { 'content-encoding': 'gzip', vary: 'accept-encoding' } : {}), 'content-type': TYPES[extname(f)], ...(/^(fonts|game\/lib)\//.test(f) ? { 'cache-control': 'public, max-age=31536000, immutable' } : {}) }); res.end(b);
   } catch (e) { if (!e.http) console.error(e); if (res.headersSent) return res.end(); send(e.http ?? 500, { error: e.http ? e.message : 'Something went wrong on the desk' }); }
 }).listen(PORT, '0.0.0.0', () => console.log(`The desk is open on ${PORT}`));

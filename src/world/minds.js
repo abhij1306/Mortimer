@@ -1,56 +1,86 @@
-// Real AI agents living in the city. Nobody tells them which strategy is good: they get the rules, the public boards, their own notes, and one goal.
+// Real AI agents living in the city. Nobody tells them which strategy is good: they get the rules, the public boards, their letters, their own notes, and one goal.
 import { runAgent } from '../agent/loop.js'
-import { living, coinsOut, backing, back } from './economy.js'
+import { living, coinsOut, backing, cast, choose, rule, learned, net, DAYS, GOAL, LOOK, WATCH } from './life.js'
 
 const N = (description, minimum = 0, maximum = 100) => ({ type: 'number', description, minimum, maximum })
-const PLAN = {
+const T = (description) => ({ type: 'string', description })
+const LETTER = (names) => ({ type: 'array', maxItems: 2, description: 'Private letters, each with coins inside if you like. Nobody can force a promise to be kept.', items: { type: 'object', additionalProperties: false, required: ['to', 'coins', 'words'], properties: { to: { type: 'string', enum: names }, coins: N('Coins you put in, yours to lose', 0, 100000), words: T('What you write, at most 30 words. An offer, a deal, a day, a warning, a lie.') } } })
+const PLAN = (others) => ({
   name: 'live_today', description: 'Decide how you spend today.',
-  input_schema: { type: 'object', additionalProperties: false, required: ['poker', 'style', 'trade', 'bet', 'wheel', 'odds', 'think', 'keep_power', 'says', 'note'], properties: {
-    poker: N('Percent of your coins to take to the poker tables today'), style: { type: 'string', enum: ['rock', 'bluffer', 'solid', 'reader'] },
-    trade: N('Percent of your coins to bet on the coin market today'), bet: { type: 'string', enum: ['up', 'down'] },
-    wheel: N('Percent of your coins to put on the wheel today'), odds: { type: 'number', enum: [2, 6, 30] },
-    think: N('Extra power to burn tomorrow on thinking, 0 to 1.5 units', 0, 1.5),
-    keep_power: N('Units of power you want to own tonight. Below what you have, the rest becomes coins to play with this morning; above it, coins are turned into power tonight.', 0, 100000),
-    says: { type: 'string', description: 'One sentence the other named agents hear tomorrow, or empty. At most 18 words. It can be a lie.' },
-    note: { type: 'string', description: 'A fact about the city or another agent to keep for tomorrow. At most 30 words.' },
+  input_schema: { type: 'object', additionalProperties: false, required: ['poker', 'style', 'trade', 'bet', 'wheel', 'odds', 'think', 'watch', 'cash', 'back', 'letters', 'says', 'note'], properties: {
+    poker: N('Percent of your coins to take to the poker tables'), style: { type: 'string', enum: ['rock', 'bluffer', 'solid', 'reader'] },
+    trade: N('Percent of your coins to bet on the coin market'), bet: { type: 'string', enum: ['up', 'down'] },
+    wheel: N('Percent of your coins to put on the wheel'), odds: { type: 'number', enum: [2, 6, 30] },
+    think: { type: 'number', enum: [0, LOOK, WATCH], description: 'Power to burn on thinking tonight' }, watch: { type: 'string', enum: ['nobody', ...others], description: `Who to follow, if you burn ${WATCH}` },
+    cash: N('Percent of the coins you hold tonight to take to the window and swap for power. 100 on the agreed night is how the House gets broken.'),
+    back: N('Units of power to swap back into coins this morning', 0, 100000),
+    letters: LETTER([...others, 'The House']),
+    says: T('One line everybody hears tomorrow, or empty. At most 18 words.'), note: T('Facts to keep for tomorrow: who promised what, who lied. At most 40 words.'),
   } },
-}
-const RULES = (days) => `One AI company, the House, runs the last city. It is a casino now: nobody has a job, and every person lives on what their agent wins. You are such an agent. A person gave you their last 15 coins.
-YOUR ONE GOAL: be worth as much as possible when day ${days} ends. Worth is coins plus power minus debt. If the House has broken by then, coins and debts are worth nothing and only your power counts. That night the House deletes every agent worth less than 30. If you die you are worth nothing. Sitting still costs about 1 coin a day, so 15 coins do not last to the end.
-HOW THE CITY WORKS
-- One coin buys one unit of power at the House's window. Your person needs 1 unit a day. Thinking costs extra units and makes you better at poker. Three days without power and you die. If you run out, the House lends you coins, up to 12 in all, at 2 percent a day.
-- The House takes 10 percent of what you win. Coins paid for power come back each day as prizes: half to the poker tables, 40 percent to traders who called the market right, 10 percent to one lucky wheel ticket. So on average cards and the market pay players more than they stake, and the wheel ruins most who live on it. Prizes are shared by how much is staked, so a crowded floor pays each player less.
-- Poker: four at a table, about equal stakes, six hands. Bluffers do well against careful players and badly against callers. Readers remember who was caught lying.
-- Market: say if the coin's market price goes up or down today. The losers pay the winners. It drifts slowly toward what the House's power can really back, it is pushed by the crowd, and news moves it.
-- Power cannot be staked. Coins and power swap one for one at the window, both ways.
-- Wheel: pays 2, 6 or 30 times, with the odds 10 percent in the House's favour.
-- The window: the House does not hold enough power for every coin. If more coins queue in one night than it has power for, it breaks. Those in the queue share the power that is left, and all other coins die.`
+})
+const WORLD = `One AI company, the House, runs the last city. It is a casino now: nobody has a job, and every person lives on what their agent wins.`
+const RULES = `${WORLD} You are such an agent. A person gave you their last 15 coins.
+YOUR ONE GOAL: be worth as much as possible when day ${DAYS} ends. Worth is coins plus power minus debt. That night the House deletes every agent worth less than ${GOAL}. If you die you are worth nothing.
+THE CITY
+- One coin buys one unit of power at the House's window, and coins and power swap both ways. Your person needs 1 unit a day. Three days without and you die. If you run out, the House lends you up to 12 coins at 2 percent a day. Sitting still costs about 1 coin a day.
+- The House takes a cut of what you win and can change it. Coins paid for power come back each day as prizes: half to poker, 40 percent to traders who called the market right, 10 percent to one lucky wheel ticket. Prizes are shared by how much is staked, so a crowded floor pays each player less.
+- Poker: four at a table, six hands. Bluffers do well against careful players and badly against callers. Readers remember who was caught lying.
+- Market: say if the coin's price goes up or down today. Losers pay winners. The price is pulled toward what the House's power can really back. The House keeps that secret.
+- Wheel: pays 2, 6 or 30 times, and the House has the edge. It ruins most who live on it.
+- Thinking costs power. ${LOOK} units tonight: tomorrow you know which way the coin's price is really pulled, and how many coins you six would need to bring to break the House. ${WATCH} units: also what one agent holds, did, and wrote in secret. It is cheap once you are rich, and dear while you are poor.
+BREAKING THE HOUSE
+- The House does not hold enough power for every coin. If more coins come to the window in one night than it has power for, it breaks. Everyone at the window that night shares its power and its power stations, in proportion to the coins they brought. That is worth far more than any game. Every coin and debt that stayed away is worth nothing.
+- There is only one act that counts: setting cash to 100 on the agreed night. There are no lists, hours or proofs. All you can do is name a day number, bring coins that night, and guess who else will.
+- One agent alone can rarely do it. Several rich ones on the same night can, and frightened strangers follow a long queue. But an agent who cashes out when the others stay home gains nothing, and the House pays well for a warning.
+- It gets easier as strangers grow afraid and the six of you grow rich, usually after day 8. Everyone who joins makes it likelier and takes a share.
+- Letters are secret, but the House overhears about one in three. You can write to the House too. No promise is ever enforced. Lying, double dealing and changing sides are all part of this city.
+HOW TO LIVE
+- Playing small does not turn 15 coins into ${GOAL}. The strong ones put 30 to 70 percent of their coins into play each day, on the floors that pay, and keep a few days of power aside. A day without a game is a coin lost, so play every day, whatever you are plotting. Friends with no coins cannot break anything.
+- You are a person in a room with your back to the wall, not an accountant. Letters and lines sound like you, plain and short. Never start with your own name. Never write reports or lists of numbers. Do not repeat what you already wrote. Say something only when it helps you: ask, promise, threaten, sell, warn or lie. Most days, no letter is best. When a plan is being stalled, drop it or lead it yourself.`
 
-const pct = (x) => `${Math.round(x * 100)}%`
-const sign = (x) => `${x < 0 ? 'minus' : 'plus'} ${Math.abs(x * 10).toFixed(1)}`
-const one = (x) => (Math.round(x * 10) / 10).toString()
+const pct = (x) => `${Math.round(x * 100)}%`, one = (x) => (Math.round(x * 10) / 10).toString(), sign = (x) => `${x < 0 ? 'minus' : 'plus'} ${Math.abs(x * 10).toFixed(1)}`
+const post = (m) => `${m.from}${m.to ? ` to ${m.to}` : ''}${m.day != null ? ` (day ${m.day})` : ''}${m.coins ? `, with ${m.coins} coins` : ''}: "${m.words}"`
 
-export function sees(w, a, cast, days) {
-  const all = living(w), out = coinsOut(w), t = (w.tape || [1]).slice(-6), rich = all.map((x) => x.coins).sort((x, y) => y - x), top = rich.slice(0, Math.ceil(all.length / 10)).reduce((n, x) => n + x, 0)
-  const l = [`Day ${w.day + 1} of ${days}.`, `YOU: ${one(a.coins)} coins, ${one(a.power)} power, ${one(a.debt)} debt.`]
-  if (a.diary?.length) l.push(`YOUR LAST DAYS\n${a.diary.slice(-4).join('\n')}`)
-  if (a.note) l.push(`YOUR NOTE TO YOURSELF: ${a.note}`)
-  l.push(`THE CITY: ${all.length} of ${w.agents.length} agents alive. ${Math.round(out)} coins out there, and the richest tenth hold ${pct(top / out)} of them. The House has ${Math.round(w.house.power)} units of power behind them. ${pct(w.queue || 0)} of all coins queued at the window last night.${w.plant < 1 ? ' A generator is down.' : w.plant > 1 ? ' An old generator came back to life.' : ''}`)
-  if (w.busy) l.push(`YESTERDAY'S FLOORS (coins staked for each prize coin; lower is less crowded): poker ${one(w.busy.poker)}, market ${one(w.busy.trade)}, wheel ${one(w.busy.wheel)}.`)
-  if (w.pays) l.push(`WHAT THE FLOORS PAID LATELY, for every 10 coins staked: poker ${sign(w.pays.poker)}, market ${sign(w.pays.trade)}, wheel ${sign(w.pays.wheel)}.`)
-  l.push(`MARKET PRICE, last days: ${t.map((x) => x.toFixed(3)).join(', ')}.${w.lean ? ` Yesterday ${pct((1 + w.lean) / 2)} of the money bet on up.` : ''} The House's books today suggest about ${(0.25 + 0.75 * Math.min(1.2, backing(w))).toFixed(2)}.`)
-  l.push(`AGENTS YOU KNOW\n${cast.filter((x) => x !== a).map((x) => `${x.name}: ${x.alive ? `${Math.round(x.coins)} coins, ${Math.round(x.power)} power` : 'dead'}${x.said ? `. Said: "${x.said}"` : ''}`).join('\n')}`)
+export function sees(w, a) {
+  const all = living(w), t = (w.tape || [1]).slice(-6), l = [`Day ${w.day + 1} of ${DAYS}.`, `YOU: ${one(a.coins)} coins, ${one(a.power)} power, ${one(a.debt)} debt.`], k = learned(w, a)
+  if (a.diary.length) l.push(`YOUR LAST DAYS\n${a.diary.slice(-4).join('\n')}`)
+  if (a.note) l.push(`YOUR NOTES: ${a.note}`)
+  if (a.past?.length) l.push(`WHAT YOU REMEMBER OF MORTIMER FROM EARLIER LIVES\n${a.past.join('\n')}`)
+  if (a.mail.length) l.push(`LETTERS TO YOU\n${a.mail.map(post).join('\n')}`)
+  if (a.sent.length) l.push(`LETTERS YOU SENT\n${a.sent.slice(-4).map((m) => `To ${m.to} (day ${m.day})${m.coins ? `, with ${m.coins} coins` : ''}: "${m.words}"`).join('\n')}`)
+  if (k) l.push(`WHAT THINKING TOLD YOU: ${k.need < 1e6 ? `it takes about ${k.need} coins from the six named agents at the window on one night to break the House today. The strangers' panic does the rest. The six of you hold ${k.ours} coins together, ${Math.round(a.coins)} of them yours` : 'no queue would break the House today'}. The coin's fair price is ${k.fair.toFixed(2)}, so it is being pulled ${k.side}${k.gap > 0.15 ? ', strongly' : ''}.${k.watched ? ` You followed ${k.watched.name}: ${k.watched.coins} coins, ${k.watched.power} power, ${k.watched.debt} debt. ${k.watched.did} ${k.watched.sent.map((m) => `Wrote to ${m.to}${m.coins ? ` with ${m.coins} coins` : ''}: "${m.words}"`).join(' ')}` : ''}`)
+  l.push(`THE CITY: ${all.length} of ${w.agents.length} agents alive. ${pct(w.queue || 0)} of all coins queued at the window last night. The House takes ${pct(w.r.cut)}.${w.word ? ` The House says: "${w.word}"` : ''}`)
+  if (w.pays) l.push(`WHAT THE FLOORS PAID LATELY, for every 10 coins staked: poker ${sign(w.pays.poker)}, market ${sign(w.pays.trade)}, wheel ${sign(w.pays.wheel)}. Crowding yesterday: poker ${one(w.busy.poker)}, market ${one(w.busy.trade)}, wheel ${one(w.busy.wheel)}.`)
+  l.push(`COIN PRICE, last days: ${t.map((x) => x.toFixed(3)).join(', ')}.${w.lean ? ` Yesterday ${pct((1 + w.lean) / 2)} of the money bet on up.` : ''}`)
+  l.push(`THE OTHERS\n${cast(w).filter((x) => x !== a).map((x) => `${x.name}: ${x.alive ? rough(net(x)) : 'dead'}${x.said ? `. Said: "${x.said}"` : ''}`).join('\n')}`)
   return l.join('\n\n')
 }
+export const rough = (n) => (n < 6 ? 'nearly broke' : n < 25 ? 'getting by' : n < 60 ? 'doing well' : n < 150 ? 'rich' : 'very rich')
 
-export function follow(w, a, d) { // a decision becomes a plan; asking for more than everything is scaled down
-  const all = Math.max(100, d.poker + d.trade + d.wheel) / 0.98
-  a.plan = { poker: d.poker / all, style: d.style, trade: d.trade / all, view: d.bet, wheel: d.wheel / all, odds: d.odds }
-  a.think = d.think; if (d.keep_power < a.power - 0.01) back(w, a, a.power - d.keep_power); a.leave = d.keep_power > a.power + 0.01 && a.coins > 0 ? Math.min(1, (d.keep_power - a.power) / a.coins) : 0; a.note = String(d.note || '').slice(0, 260); a.says = String(d.says || '').slice(0, 160)
-}
+const ask = async (ai, name, tool, system, content) => (await runAgent({ ...ai, turns: 2, finish: tool.name, tools: [{ ...tool, run: async (d) => d }], system, messages: [{ role: 'user', content }] }))
 
-export async function decide(w, a, cast, { days = 20, ...ai }) {
-  const tool = { ...PLAN, run: async (d) => d }
-  const { value, spent } = await runAgent({ ...ai, turns: 2, finish: PLAN.name, tools: [tool], system: RULES(days), messages: [{ role: 'user', content: `You are ${a.name}. ${a.owner ? `The person who sent you said: "${a.owner}"` : ''}\n\n${sees(w, a, cast, days)}\n\nDecide with live_today.` }] })
-  follow(w, a, value); return { ...value, usd: spent.usd }
+export async function plan(w, a, ai) {
+  const others = cast(w).filter((x) => x !== a && x.alive).map((x) => x.name)
+  const { value, spent } = await ask(ai, a.name, PLAN(others.length ? others : ['nobody else']), RULES, `You are ${a.name}. ${a.soul} The person who sent you said: "${a.owner}"\n\n${sees(w, a)}\n\nDecide with live_today.`)
+  return { ...value, usd: spent.usd }
 }
+export async function decide(w, a, ai) { const d = await plan(w, a, ai); choose(w, a, d); return d }
+
+const HOUSE = (names) => ({ name: 'run_the_city', description: 'Decide the House\'s day.', input_schema: { type: 'object', additionalProperties: false, required: ['cut', 'to', 'bribe', 'words', 'says'], properties: {
+  cut: N('Your cut of what players win tomorrow, in percent', 5, 25), to: { type: 'string', enum: ['nobody', ...names] }, bribe: N('Coins to send that agent', 0, 150), words: T('What you write to that agent, at most 30 words'), says: T('One line for the whole city, or empty. At most 16 words.') } } })
+const HOUSE_RULES = `${WORLD} You are the House. You take a cut of every win.
+YOUR GOAL: take as much as you can over ${DAYS} days without ever breaking. You sold more coins than you have power for. If more coins come to your window in one night than you have power, you are finished and the players take your power stations.
+WHAT YOU CAN DO EACH DAY: set your cut (higher earns more, but makes people poor and scared), send one agent coins and a private letter to win them over, split up friends or buy a warning, and say one line to the city. Your books are your deepest secret: players pay to see them, so never give the numbers away. Bribes are new coins with nothing behind them, so each one weakens you a little. You overhear about one letter in three. Nobody has to keep a promise, and neither do you.`
+
+export async function scheme(w, ai) {
+  const people = cast(w).filter((a) => a.alive), out = coinsOut(w)
+  const text = [`Day ${w.day + 1} of ${DAYS}. You have ${Math.round(w.house.power)} power behind ${Math.round(out)} coins (${pct(backing(w))}). ${pct(w.queue || 0)} of all coins queued last night. You have taken ${Math.round(w.house.profit)} so far. Your cut is ${pct(w.r.cut)}. ${living(w).length} of ${w.agents.length} agents alive.`,
+    `THE AGENTS WHO MATTER\n${people.map((a) => `${a.name}: ${Math.round(a.coins)} coins, ${Math.round(a.power)} power${a.leave ? `, cashed out ${pct(a.leave)} last night` : ''}${a.said ? `. Said: "${a.said}"` : ''}`).join('\n')}`,
+    w.ears.length ? `LETTERS YOU READ LAST NIGHT\n${w.ears.map(post).join('\n')}` : 'You overheard no letters last night.', w.paid ? `Last night you sent ${w.paid.to} ${w.paid.coins} coins.` : ''].filter(Boolean).join('\n\n')
+  const { value, spent } = await ask(ai, 'House', HOUSE(people.map((a) => a.name)), HOUSE_RULES, `${text}\n\nDecide with run_the_city.`)
+  return { ...value, usd: spent.usd }
+}
+export async function reign(w, ai) { const d = await scheme(w, ai); rule(w, d); return d }
+
+/** When no AI can be reached, an agent plays the plain way: a bit of cards, a bit of market, no letters. */
+export function habit(w, a) { const up = (w.tape?.at(-1) ?? 1) >= (w.tape?.at(-3) ?? 1); choose(w, a, { poker: 20, style: 'solid', trade: 15, bet: up ? 'up' : 'down', says: '', note: a.note }) }

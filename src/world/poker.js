@@ -47,21 +47,22 @@ export function hand(seats, unit, extra, roll) {
   const cards = seats.map((_, i) => [deck[i * 2], deck[i * 2 + 1]]), table = deck.slice(seats.length * 2, seats.length * 2 + 5)
   const inn = seats.map((s) => s.stack >= unit), put = seats.map(() => 0), lied = seats.map(() => null)
   const cap = Math.min(...seats.filter((_, i) => inn[i]).map((s) => s.stack)) // nobody can be bet out of money he hasn't got
-  let pot = extra
+  let pot = extra, open = 0
   const pay = (i, n) => { seats[i].stack -= n; put[i] += n; pot += n }
   const active = () => inn.filter(Boolean).length
   if (active() < 2) { const i = Math.max(0, inn.indexOf(true)); seats[i].stack += pot; return { pot, best: [i], shown: false } }
   seats.forEach((_, i) => inn[i] && pay(i, unit))
   for (const [street, shown] of [[0, 0], [1, 3], [2, 4], [3, 5]].map(([s, n]) => [s, table.slice(0, n)])) {
     if (active() < 2) break
+    open = shown.length
     const bet = unit * (street < 2 ? 2 : 4), seen = seats.map(() => null), owes = seats.map(() => 0)
     let high = 0, raises = 0, bettor = -1, waiting = active(), i = -1
     while (waiting > 0 && active() > 1) {
       i = (i + 1) % seats.length; if (!inn[i]) continue; waiting--
       const s = seats[i], rivals = active() - 1, call = Math.min(high - owes[i], cap - put[i])
-      seen[i] ??= guess(cards[i], shown, rivals, Math.round(6 + 50 * s.sharp), roll)
+      seen[i] ??= guess(cards[i], shown, rivals, Math.round(2 + 60 * s.sharp), roll)
       // facing a bet, the bettor's cards are probably good; a reader knows how probable, for this bettor
-      const trust = bettor < 0 || bettor === i ? 0 : s.style.read ? 0.3 * (1 - seats[bettor].lies()) : 0.12
+      const trust = bettor < 0 || bettor === i ? 0 : s.style.read ? (0.1 + 0.2 * Math.min(1, s.sharp)) * (1.15 - seats[bettor].lies()) : 0.12
       const e = seen[i] - trust * seen[i], fair = 1 / (rivals + 1)
       const room = cap - put[i] - call > 1e-9 && raises < 3
       const lie = room && !raises && street > 0 && e < fair * 0.9 && roll() < s.style.bluff
@@ -79,5 +80,5 @@ export function hand(seats, unit, extra, roll) {
     for (const i of in_) if (lied[i] !== null) seats[i].saw(lied[i]) // cards turned over: everyone learns who was lying
   }
   for (const i of best) seats[i].stack += pot / best.length
-  return { pot, best, shown: in_.length > 1 }
+  return { pot, best, shown: in_.length > 1, cards, table: table.slice(0, open), inn, lied, put }
 }

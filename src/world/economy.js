@@ -9,12 +9,12 @@
 export const RULES = {
   agents: 300, bots: 24, start: 15, backing: 0.7, supply: 1.45, // power made each day, per starting agent
   cut: 0.1, loans: true, credit: 12, interest: 0.02, darkDays: 3,
-  skill: 2.2, learn: 0.08, table: 4, botThink: 0.7, bribe: 0, dread: true,
+  skill: 2.2, learn: 0.08, table: 4, botThink: 0.7, bribe: 0, dread: true, stations: 0, herd: 0,
 }
 
 export function dice(seed) {
   let a = seed >>> 0
-  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+  return Object.assign(() => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }, { at: () => a }) // at() is where to pick the dice up again after a save
 }
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 const sum = (list, f) => list.reduce((n, x) => n + f(x), 0)
@@ -93,11 +93,13 @@ function market(w) { // people swap coins for each other's power; the price is w
   }
   const held = sum(all, (a) => a.coins) || 1
   w.price = clamp(sum(all, (a) => a.worth * a.coins) / held)
+  const first = r.herd ? sum(all, (a) => a.coins * (a.leave || 0)) / held : 0 // strangers see who is already standing there
   let line = 0; const wants = (a) => a.coins * (a.leave > 0 ? a.leave : a.ally ? 1 : 0.5)
-  const queue = all.filter((a) => a.leave > 0 || a.ally || (!a.calm && a.fear > a.nerve + r.bribe * 4)).sort((a, b) => b.fear - a.fear)
+  const queue = all.filter((a) => a.leave > 0 || a.ally || (!a.calm && a.fear + first * r.herd > a.nerve + r.bribe * 4)).sort((a, b) => b.fear - a.fear)
   for (const a of queue) line += wants(a)
   w.queue = line / held
-  if (line > w.house.power) { // everyone in the line splits what is left; every other coin in the city is now worth nothing
+  if (line > w.house.power) { // everyone in the line splits what is left, and the power stations with it; every other coin in the city is now worth nothing
+    const won = r.stations * r.supply * r.agents; w.house.power += won; w.ledger.generated += won; w.line = queue.map((a) => a.id)
     const part = w.house.power / line; for (const a of queue) { const n = wants(a); a.coins -= n; w.house.coins += n; a.power += n * part; w.house.power -= n * part }
     w.house.power = Math.max(0, w.house.power); w.broken = w.day; return
   }
