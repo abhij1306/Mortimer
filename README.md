@@ -1,6 +1,6 @@
 # Mortimer
 
-Mumbai lies under the sea by day. At night Monolith, the last AI company, lifts it out, lights the tables and waits. It prints the money, so it doesn't want yours. It wants to see what you do for it.
+Dead cities rise at night. By day Mumbai lies under the sea and Delhi under its own smog. After dark Monolith, the last AI company, lifts them out, lights the tables and waits. It prints the money, so it doesn't want yours. It wants to see what you do for it.
 
 You are Mortimer: a suit, a gas mask and a suitcase. Cross the city, win at its tables, get your chips out, and pay the living tax by dawn.
 
@@ -8,11 +8,26 @@ You are Mortimer: a suit, a gas mask and a suitcase. Cross the city, win at its 
 
 ![Mortimer in the alleys of the risen city](docs/street.jpg)
 
+## Two cities
+
+| | |
+| --- | --- |
+| **Mumbai, the Vertical Exchange** | A live market, poker, blackjack and roulette. The low road runs through alleys the sea still reaches |
+| **Delhi, the Syndicate Floor** | A poker palace, a blind auction, and a minister who is for sale. The low road runs through smog that costs money to breathe |
+
+A night train runs between them.
+
+![Delhi: the auction hall, a checkpoint, and a thug with a packet to plant](docs/delhi.jpg)
+
+**The blind auction.** Six lots, one sealed envelope each, against three agents who think for themselves. Everybody has been told a different figure, and none of them is right. Whoever wins is usually the one who was most wrong, so bidding what you think a lot is worth loses money.
+
+**The minister.** A Claude agent with three favours to sell. You bribe him in your own words. Good ones lower his price, but the lowest price is kept in code, so no sentence can talk him below it.
+
 ## A night
 
-1. **The safehouse.** See what tonight costs: the living tax, the price of the skywalk, the cut on winnings, and whether the power will fail.
-2. **The street.** The skywalk is safe and costs money. The alley is free, with drones, thieves, armed guards and coins in it. A gunsmith, a tailor and a courier's desk are on the way.
-3. **The tables.** A live market, poker against agents who think, blackjack and roulette, by hand and in real time. Every table you sit at pays more and draws more attention.
+1. **The safehouse.** See what tonight costs: the living tax, the price of the safe road, the cut on winnings, and whether the power will fail.
+2. **The street.** The high road is safe and costs money. In Delhi its price depends on your rank. The low road is free, with drones, thieves, armed guards, checkpoints and coins in it. A gunsmith, a tailor and a courier's desk are on the way.
+3. **The tables.** Played by hand and in real time, against agents who think. Every table you sit at pays more and draws more attention.
 4. **The way out.** Chips are worth nothing at home. The clearing terminal keeps 15 to 35% of what you won. The broker keeps 5%, and one time in ten he keeps half and is gone.
 5. **Dawn.** Pay the tax, or take Monolith's loan and wake up in debt.
 
@@ -31,7 +46,7 @@ Playing it safe covers about four fifths of the tax. The rest has to come from a
 
 Pinecone is Monolith's memory. Every choice made in the city is stored there as a moment, and before your next choice Monolith searches for the moments most like yours and seals a bet on what you will do. Fool it and it pays you.
 
-- It bets on four choices: skywalk or alley, share with your rival or rob him, how much you bring to a table, and whether you sit down at one more.
+- It bets on four choices: the high road or the low one, share with your rival or rob him, how much you bring to a table, and whether you sit down at one more.
 - A moment is one document: a vector of ninety numbers (how things stand, how you chose tonight, how you chose on every night before) and one plain sentence, such as "150 short of the tax, just lost at blackjack, watched".
 - One hybrid search ranks the vector and the sentence together and fuses both rankings. The nine closest moments vote, and your own count for more.
 - The guess is sealed on the server before you choose. Afterwards the game shows it, with the memories behind it, and keeps score.
@@ -70,10 +85,12 @@ Visitors can't spend anything until the owner sets a daily allowance. Every requ
 | `src/world/street.js` | One night on the server: the clock, the tables, and Monolith's decisions |
 | `src/world/souls.js` | Monolith's memory of choices, in Pinecone, and its bets |
 | `src/world/floor.js` | The live chart, blackjack and roulette |
+| `src/world/lots.js` | The blind auction and its three bidders |
+| `src/world/office.js` | The minister, and the walls around his price |
 | `src/world/cards.js`, `holdem.js` | Poker, and the agents who sit at it |
 | `public/city/street.js` | The city from the side: walking, coins, drones, thieves, rain |
 | `public/city/eyes.js`, `rooms.js`, `make.js` | The tables through his mask |
-| `public/city/mumbai.json` | Where everything stands in Mumbai |
+| `public/city/mumbai.json`, `delhi.json` | Where everything stands in each city |
 
 It runs on one [Sprite](https://sprites.dev): the page wakes when someone opens it and sleeps again when nobody plays. Claude and Pinecone are reached through the Sprite's connectors, so the machine holds no key.
 
