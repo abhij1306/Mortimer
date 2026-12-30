@@ -7,7 +7,7 @@ import { deal, act, legal, instinct, chance, plain, called } from './holdem.js'
 import { market, tick, worth, bets, spin, sit, hit, double, close, total, LEVER, GAP } from './floor.js'
 import { bet } from './minds.js'
 
-export const NIGHT = 180, TURN = 25, BLINDS = [[20, 40], [30, 60], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400]], MOST = [500, 500, 800, 1000, 1500, 2000, 3000]
+export const NIGHT = 180, TURN = 25, BLINDS = [[10, 20], [10, 20], [20, 40], [30, 60], [40, 80], [50, 100], [75, 150]], MOST = [500, 500, 800, 1000, 1500, 2000, 3000]
 const ME = 'Mortimer', bad = (m, http = 400) => Object.assign(new Error(m), { http }), whole = (x) => (Number.isFinite(+x) ? Math.floor(+x) : 0), wait = (ms) => new Promise((ok) => setTimeout(ok, ms))
 const card = (c) => '23456789TJQKA'[c >> 2] + 'cdhs'[c & 3], text = (x, n) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
 
@@ -87,8 +87,8 @@ export class Room {
     while (this.seat && !this.over) {
       const [sb, bb] = BLINDS[this.level]; if (this.seat.up || this.seat.stack < bb) { this.seat = null; break }
       const them = this.rivals(bb), at = Math.min(2, them.length), list = [...them.slice(0, at), { name: ME, stack: this.seat.stack }, ...them.slice(at)]; this.mine = at
-      const extra = Math.min(bb, Math.floor(this.w.house.coins * SCALE * 0.05))
-      const h = this.hand = Object.assign(deal(list, { btn: k++, sb, bb, extra, cut: this.w.r.cut, most: bb * 3, roll: this.roll }), { n: ++this.n, log: [], bots: list.map((s) => !!s.bot) }); await ms(1300)
+      const extra = bb // the House drops a little in every pot, to keep them coming
+      const h = this.hand = Object.assign(deal(list, { btn: k++, sb, bb, extra, cut: this.w.r.cut / 2, most: bb * 2, roll: this.roll }), { n: ++this.n, log: [], bots: list.map((s) => !!s.bot) }); await ms(1300)
       while (!h.done) {
         const i = h.turn, s = h.seats[i], street = h.street, from = Date.now(); let d
         if (i === this.mine) d = await this.wantMe(h); else { d = await this.decide(h, i); await ms(Math.max(0, (h.seats[this.mine].in ? 1100 : 450) - (Date.now() - from))) }
