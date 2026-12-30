@@ -7,13 +7,14 @@ import { begin, cast, named, choose, rule, pass, send, over, save, load, learned
 import { plan, scheme, habit, rough, bet, answer } from './minds.js'
 import { Room } from './room.js'
 import { shift } from './street.js'
+import { pinecone } from './souls.js'
 
 const SHARE = 0.001, MOST = 0.008, SLOW = 25_000, A_DAY = 400, LETTERS = 8
 const bad = (m, http = 400) => Object.assign(new Error(m), { http }), today = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10)
 const idOf = (key) => createHash('sha256').update(`city ${key}`).digest('hex').slice(0, 40), ME = 'Mortimer'
 
 export class Table {
-  constructor({ dir, purse, client, limits, minds = null, awake = () => {}, live = {} }) { Object.assign(this, { dir: `${dir}/cities`, purse, client, limits, minds, awake, live, rooms: new Map(), writing: new Map(), lines: new Map(), jobs: new Map(), busy: 0 }) }
+  constructor({ dir, purse, client, limits, minds = null, awake = () => {}, live = {}, souls = pinecone() }) { Object.assign(this, { dir: `${dir}/cities`, purse, client, limits, minds, awake, live, souls, rooms: new Map(), writing: new Map(), lines: new Map(), jobs: new Map(), busy: 0 }) }
   async read(id) { try { return JSON.parse(await readFile(`${this.dir}/${id}.json`, 'utf8')) } catch (e) { if (e.code !== 'ENOENT') throw e; return { id, life: 0, world: null, past: {}, record: [], day: '', n: 0 } } }
   /** One change at a time for each visitor. */
   change(id, f) {

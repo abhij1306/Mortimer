@@ -11,3 +11,10 @@ export function claude(script) {
   const asked = []; let n = 0;
   return { asked, beta: { messages: { stream(body) { asked.push(structuredClone({ ...body, messages: body.messages })); const step = script.shift(); if (!step) throw new Error('The test gave no more replies'); const r = typeof step === 'function' ? step(body) : step; if (r.fail) throw new Error(r.fail); const content = [...(r.text ? [{ type: 'text', text: r.text }] : []), ...(r.calls ?? []).map(([name, input]) => ({ type: 'tool_use', id: `u${++n}`, name, input }))]; return { on(k, f) { if (k === 'text' && r.text) f(r.text); return this; }, finalMessage: async () => ({ content, stop_reason: r.calls ? 'tool_use' : 'end_turn', usage: { input_tokens: 1000, output_tokens: 100 } }) }; } } } };
 }
+/** Stands in for Pinecone: the same questions, answered from a list by the nearest numbers. */
+export class Shelf {
+  constructor() { this.all = []; }
+  async put(slice, docs) { this.all.push(...docs.map((d) => ({ slice, ...d }))); return docs.length; }
+  async drop(slice, { who }) { this.all = this.all.filter((d) => d.who !== who.$eq); }
+  async search(slice, { score_by, filter, top_k }) { const q = score_by.find((x) => x.values).values, dot = (a) => a.reduce((n, x, i) => n + x * q[i], 0); return this.all.filter((d) => d.slice === slice && d.kind === filter.kind.$eq).map((d) => ({ ...d, close: dot(d.shape) })).sort((a, b) => b.close - a.close).slice(0, top_k); }
+}
