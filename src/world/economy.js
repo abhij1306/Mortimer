@@ -16,7 +16,7 @@ export function dice(seed) {
   let a = seed >>> 0
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
 }
-const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
+export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 const sum = (list, f) => list.reduce((n, x) => n + f(x), 0)
 
 export function city(rules = {}, seed = 1) {
@@ -103,7 +103,7 @@ function learn(w) { // copy whoever is doing better, with a little drift
   const rich = (a) => a.coins + a.power - a.debt
   for (const a of all) if (roll() < r.learn) {
     const b = all[Math.floor(roll() * all.length)]
-    if (rich(b) > rich(a) && !a.fixed) { a.think = clamp(b.think + (roll() - 0.5) * 0.1, 0, 2); a.risk = clamp(b.risk + (roll() - 0.5) * 0.06, 0.01, 0.6) }
+    if (rich(b) > rich(a) && !a.fixed) { a.think = clamp(b.think + (roll() - 0.5) * 0.1, 0, 2); a.risk = clamp(b.risk + (roll() - 0.5) * 0.06, 0.01, 0.6); if (b.way) a.way = b.way }
   }
 }
 
@@ -111,10 +111,10 @@ export function day(w) {
   if (w.broken != null) return w
   w.day++
   const { r, house } = w
-  const made = r.supply * r.agents; house.power += made; w.ledger.generated += made
+  const made = r.supply * r.agents * (w.plant ?? 1); house.power += made; w.ledger.generated += made
   for (const a of living(w)) live(w, a)
-  const till = house.coins; const prizes = till * (1 - r.cut); house.coins -= prizes
-  play(w, prizes)
+  const till = house.coins; const prizes = till * (1 - r.cut); house.coins -= prizes;
+  (r.play || play)(w, prizes)
   for (const a of living(w)) if (a.debt > 0) { a.debt *= 1 + r.interest; const pay = clamp(a.coins - 6, 0, a.debt); a.coins -= pay; a.debt -= pay; house.coins += pay }
   // the House eats what it kept: its coins are burned for power, which it uses to grow
   const kept = Math.min(till * r.cut, house.coins, house.power); house.coins -= kept; house.power -= kept; w.ledger.burned += kept; w.ledger.used += kept; house.profit += kept
